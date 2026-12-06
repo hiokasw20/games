@@ -1,0 +1,1417 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Three.js 3Dクリスマス探索 — 大きなスノードームをさがそう</title>
+<style>
+  :root { color-scheme: dark; --panel:#131f2b; --panel2:#1b2c3b; --accent:#ffd166; --xmas-red:#d62828; --xmas-green:#2b6e44; --text:#f4f8fc; --muted:#b8cad8; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#0e1722; color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+  #app { display:flex; flex-direction:column; height:100dvh; min-height:0; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 15px; background:linear-gradient(90deg, #162433 0%, #1d2f3a 100%); border-bottom:1px solid #355068; z-index:2; }
+  h1 { font-size:clamp(15px,2.5vw,20px); margin:0; font-weight:750; letter-spacing:.03em; color:#fff; }
+  .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .head-right { display:flex; align-items:center; gap:10px; }
+  #status { font-size:12px; color:#ffe6a7; text-align:right; }
+  button { font:inherit; cursor:pointer; color:var(--text); border:1px solid #4d6b82; background:#23394d; border-radius:9px; padding:7px 11px; }
+  button:hover { background:#2e4b66; }
+  #scene-wrap { position:relative; flex:1; min-height:0; overflow:hidden; background:#cfe3f5; }
+  #scene-wrap canvas { display:block; width:100%; height:100%; outline:none; touch-action:none; }
+  .hud { position:absolute; z-index:1; top:12px; left:12px; max-width:min(460px,calc(100% - 24px)); background:rgba(15,25,38,.78); border:1px solid rgba(210,235,255,.28); border-radius:10px; padding:9px 12px; backdrop-filter:blur(4px); pointer-events:none; }
+  .hud strong { color:#ffe28a; font-size:13px; }
+  .hud div { color:#e8f1f8; font-size:12px; line-height:1.6; }
+  #position { color:#c7d8e8; }
+  .bottom { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 14px; background:#14212e; border-top:1px solid #355068; font-size:12px; color:var(--muted); }
+  .bottom strong { color:#eef6fc; }
+  .touch-controls { display:none; position:absolute; z-index:2; left:14px; bottom:14px; width:140px; height:140px; touch-action:none; }
+  .touch-btn { position:absolute; display:grid; place-items:center; width:44px; height:44px; padding:0; border-radius:12px; background:rgba(20,36,52,.82); border:1px solid rgba(230,245,255,.42); color:white; font-size:20px; font-weight:700; box-shadow:0 2px 7px #0004; user-select:none; }
+  .touch-btn:active,.touch-btn.pressed { background:rgba(214,40,40,.9); }
+  [data-move="forward"] { left:48px; top:0; }
+  [data-move="back"] { left:48px; bottom:0; }
+  [data-move="left"] { left:0; top:48px; }
+  [data-move="right"] { right:0; top:48px; }
+  .touch-hint { position:absolute; z-index:2; right:12px; bottom:18px; padding:7px 9px; border-radius:8px; font-size:11px; color:#fff; background:rgba(15,25,38,.68); }
+  #error { display:none; position:absolute; inset:0; z-index:5; padding:30px; background:#131f2b; color:white; align-content:center; text-align:center; line-height:1.7; }
+  @media (pointer:coarse), (max-width:720px) {
+    .touch-controls { display:block; }
+    .touch-hint { display:block; }
+    .sub { display:none; }
+    header { padding:8px 11px; }
+    #status { max-width:120px; font-size:10px; }
+    .bottom { padding:6px 10px; font-size:10px; }
+    .desktop-tip { display:none; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div>
+      <h1>🎄 3Dクリスマス探索</h1>
+      <div class="sub">雪景色・雪だるま・大きなスノードームをさがそう</div>
+    </div>
+    <div class="head-right">
+      <div id="status">雪のフィールドを準備中…</div>
+      <button id="reset-player" type="button">位置リセット</button>
+    </div>
+  </header>
+  <main id="scene-wrap" aria-label="3Dクリスマスゲーム画面">
+    <div class="hud">
+      <strong>❄️ クリスマスの雪原フィールド</strong>
+      <div>歩いて移動できます。雪だるま・凍った池・家・木・岩・丘は通り抜けできません。</div>
+      <div>大きなスノードームに触れると賞品発表画面に切り替わります！</div>
+      <div id="position">位置 X: 0.0 / Z: 0.0</div>
+    </div>
+    <div class="touch-controls" aria-label="タッチ操作">
+      <button class="touch-btn" data-move="forward" aria-label="前進">▲</button>
+      <button class="touch-btn" data-move="back" aria-label="後退">▼</button>
+      <button class="touch-btn" data-move="left" aria-label="左へ移動">◀</button>
+      <button class="touch-btn" data-move="right" aria-label="右へ移動">▶</button>
+    </div>
+    <div class="touch-hint">画面をドラッグ：視点回転</div>
+    <div id="error">3D画面を初期化できませんでした。<br>インターネット接続と、WebGLに対応したブラウザを確認してください。</div>
+  </main>
+  <footer class="bottom">
+    <span><strong>PC:</strong> WASD / 矢印キーで移動　<span class="desktop-tip">マウスドラッグで視点回転</span></span>
+    <span><strong>Mobile:</strong> 左下の方向キー</span>
+    <span>Gamepad API 対応</span>
+  </footer>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js';
+
+const wrap = document.getElementById('scene-wrap');
+const statusEl = document.getElementById('status');
+const positionEl = document.getElementById('position');
+const errorEl = document.getElementById('error');
+
+function showTreasurePrize() {
+  const screen = document.getElementById('prize-screen');
+  screen.classList.add('active');
+  document.getElementById('scene-wrap').style.visibility = 'hidden';
+  document.querySelector('header').style.visibility = 'hidden';
+  document.querySelector('.bottom').style.visibility = 'hidden';
+  document.getElementById('status').textContent = 'スノードームを発見！';
+  startPrizeScene();
+}
+
+// ------------------------------------------------------------------
+// 共通の大きなスノードーム生成関数（フィールド用 & 賞品画面用）
+// ------------------------------------------------------------------
+function createSnowGlobe(scale = 1) {
+  const globeGroup = new THREE.Group();
+  globeGroup.scale.setScalar(scale);
+
+  // 台座（マホガニー調＋ゴールド装飾）
+  const baseWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c1818, roughness: 0.38, metalness: 0.18 });
+  const baseDarkMat = new THREE.MeshStandardMaterial({ color: 0x381010, roughness: 0.45, metalness: 0.15 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xffd15c, metalness: 0.68, roughness: 0.24 });
+
+  const baseBottom = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.38, 0.26, 40), baseDarkMat);
+  baseBottom.position.y = 0.13;
+  baseBottom.castShadow = true; baseBottom.receiveShadow = true;
+  globeGroup.add(baseBottom);
+
+  const baseBody = new THREE.Mesh(new THREE.CylinderGeometry(1.98, 2.15, 0.76, 40), baseWoodMat);
+  baseBody.position.y = 0.64;
+  baseBody.castShadow = true; baseBody.receiveShadow = true;
+  globeGroup.add(baseBody);
+
+  const lowerRing = new THREE.Mesh(new THREE.TorusGeometry(2.14, 0.055, 10, 48), goldMat);
+  lowerRing.rotation.x = Math.PI / 2;
+  lowerRing.position.y = 0.26;
+  globeGroup.add(lowerRing);
+
+  const upperCollar = new THREE.Mesh(new THREE.TorusGeometry(1.96, 0.085, 12, 48), goldMat);
+  upperCollar.rotation.x = Math.PI / 2;
+  upperCollar.position.y = 1.03;
+  globeGroup.add(upperCollar);
+
+  // 正面のゴールドプレート
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.34, 0.1), goldMat);
+  plaque.position.set(0, 0.62, 2.06);
+  globeGroup.add(plaque);
+
+  // ドーム内の雪の地面（ガラス半径 R=2.45, 中心 y=2.55 に対して y=1.05 の水平半径は 1.937）
+  const snowFloorMat = new THREE.MeshStandardMaterial({ color: 0xf7fbff, roughness: 0.85 });
+  const snowFloor = new THREE.Mesh(new THREE.CylinderGeometry(1.88, 1.88, 0.14, 36), snowFloorMat);
+  snowFloor.position.y = 1.01;
+  snowFloor.receiveShadow = true;
+  globeGroup.add(snowFloor);
+
+  const snowMound = new THREE.Mesh(
+    new THREE.SphereGeometry(1.88, 32, 14, 0, Math.PI * 2, 0, Math.PI * 0.32),
+    snowFloorMat
+  );
+  snowMound.scale.set(1, 0.14, 1);
+  snowMound.position.y = 0.96;
+  snowMound.receiveShadow = true;
+  globeGroup.add(snowMound);
+
+  // --- ドーム内のクリスマスツリー (左側: x=-0.62, z=-0.16) ---
+  const treeGroup = new THREE.Group();
+  treeGroup.position.set(-0.62, 1.08, -0.16);
+  globeGroup.add(treeGroup);
+
+  const treeTrunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.16, 0.48, 8),
+    new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 })
+  );
+  treeTrunk.position.y = 0.24;
+  treeGroup.add(treeTrunk);
+
+  const pineMat1 = new THREE.MeshStandardMaterial({ color: 0x1b5e20, roughness: 0.85 });
+  const pineMat2 = new THREE.MeshStandardMaterial({ color: 0x267332, roughness: 0.85 });
+  const tiers = [
+    { r: 0.82, h: 0.86, y: 0.78, mat: pineMat1 },
+    { r: 0.66, h: 0.76, y: 1.28, mat: pineMat2 },
+    { r: 0.50, h: 0.66, y: 1.74, mat: pineMat1 },
+    { r: 0.33, h: 0.54, y: 2.16, mat: pineMat2 }
+  ];
+  tiers.forEach(t => {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 12), t.mat);
+    cone.position.y = t.y;
+    cone.castShadow = true;
+    treeGroup.add(cone);
+  });
+
+  // ツリー頂上の輝く星
+  const starMat = new THREE.MeshStandardMaterial({
+    color: 0xffe44d, emissive: 0xffb700, emissiveIntensity: 0.85, roughness: 0.2, metalness: 0.4
+  });
+  const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), starMat);
+  star.position.y = 2.54;
+  star.scale.set(1, 1.25, 0.6);
+  treeGroup.add(star);
+
+  // ツリーのオーナメント（赤・金・水色・ピンク）
+  const ornamentColors = [0xff2a2a, 0xffd700, 0x4dd0e1, 0xff7eb9];
+  const ornamentMats = ornamentColors.map(c => new THREE.MeshStandardMaterial({
+    color: c, emissive: c, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.5
+  }));
+  const ornamentSpots = [
+    [0.62, 0.52, 0.28], [-0.55, 0.55, 0.42], [0.15, 0.52, 0.66], [-0.25, 0.54, -0.62],
+    [0.48, 1.05, 0.25], [-0.46, 1.08, 0.32], [0.08, 1.06, -0.52], [0.32, 1.50, 0.28],
+    [-0.30, 1.52, 0.24], [0.05, 1.54, 0.38], [-0.18, 1.92, 0.18], [0.20, 1.92, -0.14]
+  ];
+  ornamentSpots.forEach(([ox, oy, oz], idx) => {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), ornamentMats[idx % ornamentMats.length]);
+    ball.position.set(ox, oy, oz);
+    treeGroup.add(ball);
+  });
+
+  // ツリーの足元のプレゼント箱
+  const giftSpecs = [
+    { x: -0.35, z: 0.52, w: 0.26, h: 0.22, d: 0.24, c: 0xd62828, r: 0.2 },
+    { x: 0.18, z: 0.58, w: 0.22, h: 0.18, d: 0.22, c: 0x1d7874, r: -0.3 },
+    { x: -0.55, z: 0.18, w: 0.20, h: 0.26, d: 0.20, c: 0xf4a261, r: 0.4 }
+  ];
+  giftSpecs.forEach(g => {
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(g.w, g.h, g.d),
+      new THREE.MeshStandardMaterial({ color: g.c, roughness: 0.5 })
+    );
+    box.position.set(g.x, g.h / 2, g.z);
+    box.rotation.y = g.r;
+    treeGroup.add(box);
+  });
+
+  // --- ドーム内のサンタクロース (右側: x=0.68, z=0.22) ---
+  const santa = new THREE.Group();
+  santa.position.set(0.68, 1.08, 0.22);
+  santa.rotation.y = -0.25;
+  globeGroup.add(santa);
+
+  const santaRedMat = new THREE.MeshStandardMaterial({ color: 0xd62828, roughness: 0.72 });
+  const santaWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+  const santaSkinMat = new THREE.MeshStandardMaterial({ color: 0xf7c59f, roughness: 0.78 });
+  const santaBlackMat = new THREE.MeshStandardMaterial({ color: 0x1e1e1e, roughness: 0.65 });
+
+  // ブーツ
+  for (const bx of [-0.14, 0.14]) {
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.16, 0.22), santaBlackMat);
+    boot.position.set(bx, 0.08, 0.03);
+    santa.add(boot);
+  }
+  // 赤いコート胴体
+  const santaBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.70, 14), santaRedMat);
+  santaBody.position.y = 0.49;
+  santa.add(santaBody);
+  // 白いファー裾
+  const coatHem = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.055, 8, 20), santaWhiteMat);
+  coatHem.rotation.x = Math.PI / 2;
+  coatHem.position.y = 0.16;
+  santa.add(coatHem);
+  // 黒ベルト＆金のバックル
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.30, 0.095, 14), santaBlackMat);
+  belt.position.y = 0.44;
+  santa.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.05), goldMat);
+  buckle.position.set(0, 0.44, 0.285);
+  santa.add(buckle);
+
+  // 頭・目・鼻・ひげ
+  const santaHead = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), santaSkinMat);
+  santaHead.position.y = 1.02;
+  santa.add(santaHead);
+  const santaNose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), new THREE.MeshStandardMaterial({ color: 0xe66c6c, roughness: 0.6 }));
+  santaNose.position.set(0, 1.01, 0.21);
+  santa.add(santaNose);
+  for (const ex of [-0.075, 0.075]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), santaBlackMat);
+    eye.position.set(ex, 1.06, 0.185);
+    santa.add(eye);
+  }
+  // ふっくらした白いひげ
+  for (const [bx, by, bz, br] of [
+    [0, 0.87, 0.17, 0.13], [-0.10, 0.91, 0.14, 0.10], [0.10, 0.91, 0.14, 0.10], [0, 0.78, 0.15, 0.10]
+  ]) {
+    const beard = new THREE.Mesh(new THREE.SphereGeometry(br, 10, 8), santaWhiteMat);
+    beard.position.set(bx, by, bz);
+    santa.add(beard);
+  }
+  // サンタ帽
+  const hatBrim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.05, 8, 20), santaWhiteMat);
+  hatBrim.rotation.x = Math.PI / 2;
+  hatBrim.position.y = 1.16;
+  santa.add(hatBrim);
+  const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.46, 12), santaRedMat);
+  hatCone.position.set(0, 1.37, -0.04);
+  hatCone.rotation.x = -0.18;
+  santa.add(hatCone);
+  const hatPom = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), santaWhiteMat);
+  hatPom.position.set(0, 1.59, -0.09);
+  santa.add(hatPom);
+
+  // 腕（片手を上げて挨拶）
+  const armLeft = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.42, 8), santaRedMat);
+  armLeft.position.set(-0.32, 0.64, 0.02);
+  armLeft.rotation.z = 0.45;
+  santa.add(armLeft);
+  const armRight = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.42, 8), santaRedMat);
+  armRight.position.set(0.34, 0.82, 0.04);
+  armRight.rotation.z = -2.25;
+  santa.add(armRight);
+
+  // サンタのプレゼント袋
+  const sack = new THREE.Mesh(
+    new THREE.SphereGeometry(0.25, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0xb52424, roughness: 0.85 })
+  );
+  sack.scale.set(0.95, 1.2, 0.9);
+  sack.position.set(0.42, 0.28, -0.14);
+  santa.add(sack);
+
+  // --- ドーム内の雪とラメ（パーティクル） ---
+  const domeCenterY = 2.55;
+  const maxR = 2.12;
+
+  // 1. 白い雪パーティクル
+  const snowCount = 190;
+  const snowGeo = new THREE.BufferGeometry();
+  const snowPos = new Float32Array(snowCount * 3);
+  const snowMeta = [];
+  for (let i = 0; i < snowCount; i++) {
+    const r = Math.cbrt(Math.random()) * maxR;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    const x = r * Math.sin(phi) * Math.cos(theta);
+    const y = domeCenterY + r * Math.cos(phi);
+    const z = r * Math.sin(phi) * Math.sin(theta);
+    snowPos[i * 3] = x;
+    snowPos[i * 3 + 1] = Math.max(1.16, y);
+    snowPos[i * 3 + 2] = z;
+    snowMeta.push({
+      angle: Math.atan2(z, x),
+      rad: Math.hypot(x, z),
+      speedY: 0.35 + Math.random() * 0.45,
+      swirl: 0.45 + Math.random() * 0.55
+    });
+  }
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+  const snowMat = new THREE.PointsMaterial({
+    color: 0xffffff, size: 0.095 * scale, transparent: true, opacity: 0.92, depthWrite: false
+  });
+  const innerSnow = new THREE.Points(snowGeo, snowMat);
+  globeGroup.add(innerSnow);
+
+  // 2. キラキラ舞うラメパーティクル（金・ピンク・水色・銀）
+  const glitterCount = 150;
+  const glitterGeo = new THREE.BufferGeometry();
+  const glitterPos = new Float32Array(glitterCount * 3);
+  const glitterColors = new Float32Array(glitterCount * 3);
+  const glitterMeta = [];
+  const palette = [
+    new THREE.Color(0xffe066),
+    new THREE.Color(0xff80ab),
+    new THREE.Color(0x80e5ff),
+    new THREE.Color(0xffffff)
+  ];
+  for (let i = 0; i < glitterCount; i++) {
+    const r = Math.cbrt(Math.random()) * maxR;
+    const theta = Math.random() * Math.PI * 2;
+    const phi = Math.acos(2 * Math.random() - 1);
+    const x = r * Math.sin(phi) * Math.cos(theta);
+    const y = domeCenterY + r * Math.cos(phi);
+    const z = r * Math.sin(phi) * Math.sin(theta);
+    glitterPos[i * 3] = x;
+    glitterPos[i * 3 + 1] = Math.max(1.18, y);
+    glitterPos[i * 3 + 2] = z;
+    const c = palette[i % palette.length];
+    glitterColors[i * 3] = c.r;
+    glitterColors[i * 3 + 1] = c.g;
+    glitterColors[i * 3 + 2] = c.b;
+    glitterMeta.push({
+      angle: Math.atan2(z, x),
+      rad: Math.hypot(x, z),
+      speedY: 0.25 + Math.random() * 0.5,
+      swirl: -(0.7 + Math.random() * 0.8),
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+  glitterGeo.setAttribute('position', new THREE.BufferAttribute(glitterPos, 3));
+  glitterGeo.setAttribute('color', new THREE.BufferAttribute(glitterColors, 3));
+  const glitterMat = new THREE.PointsMaterial({
+    size: 0.115 * scale, vertexColors: true, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const innerGlitter = new THREE.Points(glitterGeo, glitterMat);
+  globeGroup.add(innerGlitter);
+
+  // ドーム内の暖かいライト
+  const innerLight = new THREE.PointLight(0xffe6a3, 3.2, 10 * scale);
+  innerLight.position.set(0, 2.8, 0.5);
+  globeGroup.add(innerLight);
+
+  // ガラスの球体（depthWrite: false で中身がはっきり見える）
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe6f6ff,
+    transparent: true,
+    opacity: 0.21,
+    roughness: 0.05,
+    metalness: 0.05,
+    reflectivity: 0.9,
+    clearcoat: 1.0,
+    depthWrite: false
+  });
+  const glassSphere = new THREE.Mesh(new THREE.SphereGeometry(2.45, 40, 28), glassMat);
+  glassSphere.position.y = domeCenterY;
+  globeGroup.add(glassSphere);
+
+  // アニメーション更新関数を返す
+  function updateSnowGlobe(dt, elapsed) {
+    star.rotation.y = elapsed * 1.4;
+    innerLight.intensity = 3.0 + Math.sin(elapsed * 3.5) * 0.5;
+    glitterMat.opacity = 0.72 + Math.sin(elapsed * 5.0) * 0.26;
+
+    const sArr = snowGeo.attributes.position.array;
+    for (let i = 0; i < snowCount; i++) {
+      const m = snowMeta[i];
+      m.angle += m.swirl * dt;
+      let ny = sArr[i * 3 + 1] - m.speedY * dt;
+      const maxH = domeCenterY + Math.sqrt(Math.max(0.1, maxR * maxR - m.rad * m.rad));
+      const minH = Math.max(1.16, domeCenterY - Math.sqrt(Math.max(0.1, maxR * maxR - m.rad * m.rad)));
+      if (ny < minH) ny = maxH;
+      sArr[i * 3] = Math.cos(m.angle) * m.rad;
+      sArr[i * 3 + 1] = ny;
+      sArr[i * 3 + 2] = Math.sin(m.angle) * m.rad;
+    }
+    snowGeo.attributes.position.needsUpdate = true;
+
+    const gArr = glitterGeo.attributes.position.array;
+    for (let i = 0; i < glitterCount; i++) {
+      const m = glitterMeta[i];
+      m.angle += m.swirl * dt;
+      let ny = gArr[i * 3 + 1] + Math.sin(elapsed * 1.8 + m.phase) * 0.28 * dt - m.speedY * 0.35 * dt;
+      const maxH = domeCenterY + Math.sqrt(Math.max(0.1, maxR * maxR - m.rad * m.rad));
+      const minH = Math.max(1.18, domeCenterY - Math.sqrt(Math.max(0.1, maxR * maxR - m.rad * m.rad)));
+      if (ny < minH) ny = maxH;
+      if (ny > maxH) ny = minH;
+      gArr[i * 3] = Math.cos(m.angle) * m.rad;
+      gArr[i * 3 + 1] = ny;
+      gArr[i * 3 + 2] = Math.sin(m.angle) * m.rad;
+    }
+    glitterGeo.attributes.position.needsUpdate = true;
+  }
+
+  return { group: globeGroup, update: updateSnowGlobe };
+}
+
+let snowGlobeController = null;
+
+try {
+  // ------------------------------------------------------------------
+  // 1. Scene / renderer (雪景色の空・霧・ライティング)
+  // ------------------------------------------------------------------
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xcde2f2);
+  scene.fog = new THREE.Fog(0xcde2f2, 65, 150);
+
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 240);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.domElement.tabIndex = 0;
+  renderer.domElement.setAttribute('aria-label', '3Dクリスマスフィールド。WASDまたは矢印キーで移動');
+  wrap.prepend(renderer.domElement);
+
+  const hemi = new THREE.HemisphereLight(0xf0f8ff, 0x8fa8bf, 1.65);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff5e4, 2.1);
+  sun.position.set(-32, 48, 22);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -75;
+  sun.shadow.camera.right = 75;
+  sun.shadow.camera.top = 75;
+  sun.shadow.camera.bottom = -75;
+  sun.shadow.normalBias = 0.035;
+  scene.add(sun);
+
+  // 雪原テクスチャ
+  function makeSnowTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#edf4fb'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 1200; i++) {
+      const x = Math.random() * 128, y = Math.random() * 128;
+      const light = Math.random() > 0.45;
+      g.fillStyle = light ? 'rgba(255,255,255,0.45)' : 'rgba(182,208,232,0.28)';
+      g.fillRect(x, y, 1 + Math.random() * 2, 1 + Math.random() * 3);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(36, 36);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+  const snowGroundMat = new THREE.MeshStandardMaterial({ map: makeSnowTexture(), roughness: 0.92 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), snowGroundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // 雪に覆われた外周の丘
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0xe6f0fa, roughness: 0.95 });
+  const hillColliders = [];
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const r = 79 + Math.random() * 5;
+    const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), hillMat);
+    const s = 9 + Math.random() * 9;
+    hill.scale.set(s * 1.5, s * 0.6, s);
+    hill.position.set(Math.cos(a) * r, -1.5, Math.sin(a) * r);
+    hill.castShadow = true; hill.receiveShadow = true; scene.add(hill);
+    hillColliders.push({
+      type: 'ellipse', x: hill.position.x, z: hill.position.z,
+      rx: s * 1.44, rz: s * 0.96, label: '雪の丘'
+    });
+  }
+
+  // 雪の中の石畳風小道（装飾）
+  const pathMat = new THREE.MeshStandardMaterial({ color: 0xc2d0de, roughness: 0.95 });
+  function addPath(x, z, w, d, rotation = 0) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), pathMat);
+    m.rotation.x = -Math.PI / 2; m.rotation.z = rotation; m.position.set(x, 0.025, z);
+    m.receiveShadow = true; scene.add(m);
+  }
+  addPath(5, 5, 3.2, 28);
+  addPath(10, -8, 22, 3.2, 0.05);
+
+  // ------------------------------------------------------------------
+  // 2. Colliders
+  // ------------------------------------------------------------------
+  const colliders = [];
+  const pondCollider = { type: 'ellipse', x: -19, z: -13, rx: 8.0, rz: 5.8 };
+  colliders.push(pondCollider);
+  colliders.push(...hillColliders);
+  const playerRadius = 0.42;
+  const worldLimit = 75;
+
+  function addCircleCollider(x, z, radius, label) {
+    colliders.push({ type: 'circle', x, z, radius, label });
+  }
+  function addBoxCollider(x, z, halfW, halfD, label) {
+    colliders.push({ type: 'box', x, z, halfW, halfD, label });
+  }
+
+  // ------------------------------------------------------------------
+  // 3. 凍った池 / 雪の岸辺
+  // ------------------------------------------------------------------
+  const shore = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 56),
+    new THREE.MeshStandardMaterial({ color: 0xdbe9f6, roughness: 0.95 })
+  );
+  shore.rotation.x = -Math.PI / 2;
+  shore.position.set(pondCollider.x, 0.035, pondCollider.z);
+  shore.scale.set(pondCollider.rx + 0.9, pondCollider.rz + 0.8, 1);
+  shore.receiveShadow = true; scene.add(shore);
+
+  const water = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 64),
+    new THREE.MeshStandardMaterial({ color: 0x9bdaf2, roughness: 0.14, metalness: 0.16, transparent: true, opacity: 0.9 })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(pondCollider.x, 0.08, pondCollider.z);
+  water.scale.set(pondCollider.rx, pondCollider.rz, 1);
+  scene.add(water);
+
+  const reedMat = new THREE.MeshStandardMaterial({ color: 0x8ea3a8, roughness: 0.95 });
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2;
+    const x = pondCollider.x + Math.cos(a) * (pondCollider.rx + 0.55);
+    const z = pondCollider.z + Math.sin(a) * (pondCollider.rz + 0.45);
+    const reed = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.7 + Math.random() * 0.45, 5), reedMat);
+    reed.position.set(x, 0.34, z); reed.rotation.z = (Math.random() - 0.5) * 0.35;
+    reed.castShadow = true; scene.add(reed);
+  }
+
+  // ------------------------------------------------------------------
+  // 4. クリスマスの家（雪屋根＋あたたかい窓明かり）
+  // ------------------------------------------------------------------
+  const houses = [
+    { x: 14, z: 13, body: 0xd7bc8b, roof: 0x9b2c2c, scale: 1 },
+    { x: 31, z: -17, body: 0xc7d0b7, roof: 0x2b5c43, scale: 0.82 },
+    { x: -37, z: 22, body: 0xd4c6a7, roof: 0x8a3030, scale: 0.92 }
+  ];
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x65432c, roughness: 0.9 });
+  const windowMat = new THREE.MeshStandardMaterial({ color: 0xffe48f, emissive: 0xffb74d, emissiveIntensity: 0.75, roughness: 0.25 });
+  const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf7fbff, roughness: 0.9 });
+
+  houses.forEach((h, i) => {
+    const group = new THREE.Group();
+    group.position.set(h.x, 0, h.z); group.scale.setScalar(h.scale);
+    const wallMat = new THREE.MeshStandardMaterial({ color: h.body, roughness: 0.92 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: h.roof, roughness: 0.95 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(6.5, 4.2, 5.6), wallMat);
+    base.position.y = 2.1; base.castShadow = true; base.receiveShadow = true; group.add(base);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.9, 2.9, 4), roofMat);
+    roof.rotation.y = Math.PI / 4; roof.position.y = 5.45; roof.scale.set(1, 1, 0.83);
+    roof.castShadow = true; roof.receiveShadow = true; group.add(roof);
+    // 屋根の上の積雪
+    const roofSnow = new THREE.Mesh(new THREE.ConeGeometry(4.75, 2.55, 4), snowCapMat);
+    roofSnow.rotation.y = Math.PI / 4; roofSnow.position.y = 5.68; roofSnow.scale.set(1.01, 0.95, 0.84);
+    group.add(roofSnow);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.25, 0.13), doorMat);
+    door.position.set(0, 1.12, 2.86); group.add(door);
+    for (const wx of [-2, 2]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.12), windowMat);
+      win.position.set(wx, 2.45, 2.86); group.add(win);
+    }
+    scene.add(group);
+    addBoxCollider(h.x, h.z, 3.85 * h.scale, 3.35 * h.scale, `家${i + 1}`);
+  });
+
+  // ------------------------------------------------------------------
+  // 5. 雪化粧のモミの木・岩・雪だるま
+  // ------------------------------------------------------------------
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b462b, roughness: 1 });
+  const leafMats = [0x1f5434, 0x2a663d, 0x1a472e, 0x337044].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }));
+
+  function addTree(x, z, s = 1, variant = 0) {
+    const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 2.15, 7), trunkMat);
+    trunk.position.y = 1.08; trunk.castShadow = true; trunk.receiveShadow = true; g.add(trunk);
+
+    const lower = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.7, 8), leafMats[variant % leafMats.length]);
+    lower.position.y = 2.6; lower.castShadow = true; lower.receiveShadow = true; g.add(lower);
+    const lowerSnow = new THREE.Mesh(new THREE.ConeGeometry(1.18, 1.5, 8), snowCapMat);
+    lowerSnow.position.y = 3.25; g.add(lowerSnow);
+
+    const upper = new THREE.Mesh(new THREE.ConeGeometry(1.08, 2.3, 8), leafMats[(variant + 1) % leafMats.length]);
+    upper.position.y = 4.15; upper.castShadow = true; g.add(upper);
+    const upperSnow = new THREE.Mesh(new THREE.ConeGeometry(0.82, 1.35, 8), snowCapMat);
+    upperSnow.position.y = 4.72; g.add(upperSnow);
+
+    scene.add(g);
+    addCircleCollider(x, z, 0.72 * s, '木');
+  }
+
+  const rockMats = [0x9099a3, 0x7e8891, 0xa8b2bd].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95 }));
+  function addRock(x, z, s = 1, variant = 0) {
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.9, 0), rockMats[variant % rockMats.length]);
+    rock.position.set(x, 0.55 * s, z); rock.scale.set(1.2 * s, 0.75 * s, 0.95 * s);
+    rock.rotation.set(Math.random() * 0.35, Math.random() * Math.PI, Math.random() * 0.3);
+    rock.castShadow = true; rock.receiveShadow = true; scene.add(rock);
+    addCircleCollider(x, z, 0.85 * s, '岩');
+  }
+
+  // 雪だるまを配置する関数（当たり判定付き）
+  const snowmanBodyMat = new THREE.MeshStandardMaterial({ color: 0xf9fcff, roughness: 0.85 });
+  const carrotMat = new THREE.MeshStandardMaterial({ color: 0xff7b1a, roughness: 0.65 });
+  const coalMat = new THREE.MeshStandardMaterial({ color: 0x1e2228, roughness: 0.8 });
+  const twigMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.95 });
+  const scarfColors = [0xd62828, 0x2a9d4f, 0xe09f1f, 0x2c7da0];
+
+  function addSnowman(x, z, s = 1, rotY = 0, scarfIdx = 0) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.scale.setScalar(s);
+    g.rotation.y = rotY;
+
+    const bottom = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 12), snowmanBodyMat);
+    bottom.position.y = 0.52; bottom.castShadow = true; bottom.receiveShadow = true; g.add(bottom);
+
+    const mid = new THREE.Mesh(new THREE.SphereGeometry(0.45, 14, 12), snowmanBodyMat);
+    mid.position.y = 1.32; mid.castShadow = true; mid.receiveShadow = true; g.add(mid);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), snowmanBodyMat);
+    head.position.y = 1.92; head.castShadow = true; g.add(head);
+
+    // にんじんの鼻（+Z向き）
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.28, 8), carrotMat);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, 1.92, 0.40);
+    g.add(nose);
+
+    // 目とボタン
+    for (const ex of [-0.1, 0.1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 6), coalMat);
+      eye.position.set(ex, 2.0, 0.28);
+      g.add(eye);
+    }
+    for (const by of [1.48, 1.32, 1.16]) {
+      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.04, 7, 6), coalMat);
+      btn.position.set(0, by, 0.43);
+      g.add(btn);
+    }
+
+    // マフラー
+    const scarfMat = new THREE.MeshStandardMaterial({ color: scarfColors[scarfIdx % scarfColors.length], roughness: 0.8 });
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.065, 8, 18), scarfMat);
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.y = 1.66;
+    g.add(scarf);
+    const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.06), scarfMat);
+    scarfTail.position.set(0.18, 1.48, 0.27);
+    scarfTail.rotation.z = -0.18;
+    g.add(scarfTail);
+
+    // シルクハット
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.05, 16), coalMat);
+    brim.position.y = 2.18; g.add(brim);
+    const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 0.34, 16), coalMat);
+    hatTop.position.y = 2.36; g.add(hatTop);
+    const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.07, 16), scarfMat);
+    ribbon.position.y = 2.24; g.add(ribbon);
+
+    // 枝の腕
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.58, 6), twigMat);
+      arm.position.set(side * 0.55, 1.45, 0);
+      arm.rotation.z = side * -1.05;
+      g.add(arm);
+    }
+
+    scene.add(g);
+    addCircleCollider(x, z, 0.72 * s, '雪だるま');
+  }
+
+  // ランドマークの木・岩
+  [
+    [-7, -2, 1.05, 0], [-8, 12, 1.1, 1], [25, 4, 1.1, 2], [37, 13, 0.9, 3],
+    [20, -29, 1.2, 1], [4, -30, 0.95, 0], [-31, -20, 1.05, 2], [-48, 8, 1.1, 1],
+    [-24, 31, 0.9, 3], [48, -4, 1.05, 0], [45, 29, 1.15, 2], [-7, 40, 1, 1]
+  ].forEach(([x,z,s,v]) => addTree(x, z, s, v));
+  [[-12, -23, 1.2], [-1, 6, 0.8], [23, 25, 1], [38, -29, 1.25], [-44, -16, 1.1], [-25, 8, 0.85], [5, 31, 1.1], [51, 17, 0.9], [-47, 35, 1.2], [8, -43, 1.1]].forEach(([x,z,s],i)=>addRock(x,z,s,i));
+
+  // 各所に雪だるまを配置（スタート付近にも見やすい位置に配置）
+  const fixedSnowmen = [
+    [3.8, -4.5, 1.0, -0.5, 0],
+    [-4.2, 3.8, 0.92, 0.8, 1],
+    [-10.5, -10.0, 1.05, 0.6, 2],
+    [10.2, 15.5, 0.95, 2.8, 3],
+    [26.5, -14.0, 1.1, -1.2, 0],
+    [-31.5, 20.0, 1.0, 1.4, 1],
+    [16.0, -18.0, 0.9, 0.3, 2],
+    [-18.0, 18.0, 1.05, -0.7, 3],
+    [38.0, 22.0, 0.98, 2.1, 0],
+    [-42.0, -5.0, 1.02, 0.9, 1],
+    [0.0, 26.0, 1.08, 3.1, 2],
+    [-12.0, -36.0, 0.95, 0.2, 3]
+  ];
+  fixedSnowmen.forEach(([x, z, s, r, c]) => addSnowman(x, z, s, r, c));
+
+  // ランダムに木を追加
+  function tooCloseToLandmark(x, z) {
+    if (Math.hypot(x, z) < 7.5) return true;
+    if (((x - pondCollider.x) / 12) ** 2 + ((z - pondCollider.z) / 9) ** 2 < 1) return true;
+    for (const h of houses) if (Math.abs(x - h.x) < 7.5 && Math.abs(z - h.z) < 7.5) return true;
+    return false;
+  }
+  let placed = 0, attempts = 0;
+  while (placed < 42 && attempts < 1200) {
+    attempts++;
+    const x = (Math.random() - 0.5) * 136;
+    const z = (Math.random() - 0.5) * 136;
+    if (tooCloseToLandmark(x, z)) continue;
+    const nearby = colliders.some(c => c.type === 'circle' && Math.hypot(x - c.x, z - c.z) < c.radius + 3.2);
+    if (nearby) continue;
+    addTree(x, z, 0.72 + Math.random() * 0.45, Math.floor(Math.random() * 4));
+    placed++;
+  }
+
+  // 雪の結晶・小さな雪玉の装飾
+  for (let i = 0; i < 150; i++) {
+    const x = (Math.random() - 0.5) * 138, z = (Math.random() - 0.5) * 138;
+    if (Math.hypot(x, z) < 3 || (((x - pondCollider.x) / 10) ** 2 + ((z - pondCollider.z) / 7) ** 2 < 1)) continue;
+    const puff = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), snowCapMat);
+    puff.scale.set(1.2, 0.55, 1.2);
+    puff.position.set(x, 0.05, z);
+    scene.add(puff);
+  }
+
+  // ------------------------------------------------------------------
+  // 6. 大きなスノードーム（宝箱の代わり）を空き地に配置
+  // ------------------------------------------------------------------
+  const treasureCollisionRadius = 2.4;
+  let treasureOpened = false;
+  let treasurePosition = null;
+
+  function isTreasureSpotClear(x, z) {
+    if (Math.hypot(x, z) < 12) return false;
+    const samples = [
+      [0, 0], [2.6, 0], [-2.6, 0], [0, 2.6], [0, -2.6],
+      [1.85, 1.85], [1.85, -1.85], [-1.85, 1.85], [-1.85, -1.85]
+    ];
+    return samples.every(([dx, dz]) => canStandAt(x + dx, z + dz));
+  }
+
+  for (let i = 0; i < 5000 && !treasurePosition; i++) {
+    const x = (Math.random() - 0.5) * 120;
+    const z = (Math.random() - 0.5) * 120;
+    if (isTreasureSpotClear(x, z)) treasurePosition = { x, z };
+  }
+  if (!treasurePosition) {
+    for (let z = -60; z <= 60 && !treasurePosition; z += 3) {
+      for (let x = -60; x <= 60 && !treasurePosition; x += 3) {
+        if (isTreasureSpotClear(x, z)) treasurePosition = { x, z };
+      }
+    }
+  }
+
+  if (treasurePosition) {
+    snowGlobeController = createSnowGlobe(1.0);
+    snowGlobeController.group.position.set(treasurePosition.x, 0, treasurePosition.z);
+    // スタート地点（0,0）の方を向くように配置
+    snowGlobeController.group.rotation.y = Math.atan2(-treasurePosition.x, -treasurePosition.z);
+    scene.add(snowGlobeController.group);
+  }
+
+  function checkTreasureCollision() {
+    if (treasureOpened || !treasurePosition) return;
+    const dx = player.position.x - treasurePosition.x;
+    const dz = player.position.z - treasurePosition.z;
+    if (dx * dx + dz * dz <= (playerRadius + treasureCollisionRadius) ** 2) {
+      treasureOpened = true;
+      held.clear();
+      statusEl.textContent = 'スノードームを発見！';
+      showTreasurePrize();
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 7. プレイヤーモデル（冬服・サンタ風アクセント）
+  // ------------------------------------------------------------------
+  const player = new THREE.Group();
+  player.position.set(0, 0, 0);
+  scene.add(player);
+  const visual = new THREE.Group(); player.add(visual);
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe3b58b, roughness: 0.9 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: 0xc93030, roughness: 0.85 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2b3a4f, roughness: 0.95 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x4d3d2e, roughness: 0.95 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x382e27, roughness: 1 });
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.68, 4, 8), shirtMat);
+  torso.position.y = 1.22; torso.castShadow = true; visual.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 12, 10), skinMat);
+  head.position.y = 2.02; head.castShadow = true; visual.add(head);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.57), darkMat);
+  hair.position.y = 2.12; hair.castShadow = true; visual.add(hair);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 7, 6), skinMat);
+  nose.position.set(0, 2.0, -0.3); visual.add(nose);
+
+  function makeLimb(radius, length, material, x, y) {
+    const pivot = new THREE.Group(); pivot.position.set(x, y, 0); visual.add(pivot);
+    const limb = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, length, 7), material);
+    limb.position.y = -length / 2; limb.castShadow = true; pivot.add(limb);
+    return pivot;
+  }
+  const legL = makeLimb(0.16, 0.72, pantsMat, -0.21, 0.78);
+  const legR = makeLimb(0.16, 0.72, pantsMat, 0.21, 0.78);
+  const armL = makeLimb(0.12, 0.68, shirtMat, -0.48, 1.56);
+  const armR = makeLimb(0.12, 0.68, shirtMat, 0.48, 1.56);
+  const footL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.15, 0.42), bootMat);
+  footL.position.set(-0.21, 0.1, -0.1); footL.castShadow = true; visual.add(footL);
+  const footR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.15, 0.42), bootMat);
+  footR.position.set(0.21, 0.1, -0.1); footR.castShadow = true; visual.add(footR);
+
+  const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(0.58, 20), new THREE.MeshBasicMaterial({ color: 0x293b4d, transparent: true, opacity: 0.22, depthWrite: false }));
+  shadowDisc.rotation.x = -Math.PI / 2; shadowDisc.position.y = 0.02; player.add(shadowDisc);
+
+  // ------------------------------------------------------------------
+  // 8. フィールド全体に降る雪パーティクル
+  // ------------------------------------------------------------------
+  const worldSnowCount = 900;
+  const worldSnowGeo = new THREE.BufferGeometry();
+  const worldSnowPos = new Float32Array(worldSnowCount * 3);
+  const worldSnowSpeed = new Float32Array(worldSnowCount);
+  for (let i = 0; i < worldSnowCount; i++) {
+    worldSnowPos[i * 3] = (Math.random() - 0.5) * 60;
+    worldSnowPos[i * 3 + 1] = Math.random() * 24;
+    worldSnowPos[i * 3 + 2] = (Math.random() - 0.5) * 60;
+    worldSnowSpeed[i] = 1.6 + Math.random() * 1.8;
+  }
+  worldSnowGeo.setAttribute('position', new THREE.BufferAttribute(worldSnowPos, 3));
+  const worldSnowMat = new THREE.PointsMaterial({
+    color: 0xffffff, size: 0.16, transparent: true, opacity: 0.85, depthWrite: false
+  });
+  const worldSnow = new THREE.Points(worldSnowGeo, worldSnowMat);
+  scene.add(worldSnow);
+
+  // ------------------------------------------------------------------
+  // 9. Input + collision movement
+  // ------------------------------------------------------------------
+  const held = new Set();
+  const keyNames = {
+    KeyW: 'forward', ArrowUp: 'forward',
+    KeyS: 'back', ArrowDown: 'back',
+    KeyA: 'left', ArrowLeft: 'left',
+    KeyD: 'right', ArrowRight: 'right'
+  };
+  function keyDown(e) {
+    const name = keyNames[e.code];
+    if (!name) return;
+    e.preventDefault(); held.add(name);
+  }
+  function keyUp(e) {
+    const name = keyNames[e.code];
+    if (name) { e.preventDefault(); held.delete(name); }
+  }
+  window.addEventListener('keydown', keyDown);
+  window.addEventListener('keyup', keyUp);
+  window.addEventListener('blur', () => held.clear());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) held.clear(); });
+
+  document.querySelectorAll('[data-move]').forEach(btn => {
+    const name = btn.dataset.move;
+    const press = e => { e.preventDefault(); held.add(name); btn.classList.add('pressed'); if (btn.setPointerCapture && e.pointerId !== undefined) { try { btn.setPointerCapture(e.pointerId); } catch(_) {} } };
+    const release = e => { e.preventDefault(); held.delete(name); btn.classList.remove('pressed'); };
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('lostpointercapture', release);
+    btn.addEventListener('contextmenu', e => e.preventDefault());
+  });
+
+  function canStandAt(x, z) {
+    if (x < -worldLimit || x > worldLimit || z < -worldLimit || z > worldLimit) return false;
+    for (const c of colliders) {
+      if (c.type === 'circle') {
+        const rr = c.radius + playerRadius;
+        if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < rr * rr) return false;
+      } else if (c.type === 'box') {
+        const nearX = THREE.MathUtils.clamp(x, c.x - c.halfW, c.x + c.halfW);
+        const nearZ = THREE.MathUtils.clamp(z, c.z - c.halfD, c.z + c.halfD);
+        const dx = x - nearX, dz = z - nearZ;
+        if (dx * dx + dz * dz < playerRadius * playerRadius) return false;
+      } else if (c.type === 'ellipse') {
+        const nx = (x - c.x) / (c.rx + playerRadius);
+        const nz = (z - c.z) / (c.rz + playerRadius);
+        if (nx * nx + nz * nz < 1) return false;
+      }
+    }
+    return true;
+  }
+  function tryMove(dx, dz) {
+    const nx = player.position.x + dx;
+    if (canStandAt(nx, player.position.z)) player.position.x = nx;
+    const nz = player.position.z + dz;
+    if (canStandAt(player.position.x, nz)) player.position.z = nz;
+  }
+
+  // ------------------------------------------------------------------
+  // 10. Follow camera
+  // ------------------------------------------------------------------
+  let cameraYaw = 0;
+  let cameraPitch = 0.28;
+  const cameraDistance = 8.4;
+  let dragging = false, lastPointerX = 0, lastPointerY = 0;
+  renderer.domElement.addEventListener('pointerdown', e => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    dragging = true; lastPointerX = e.clientX; lastPointerY = e.clientY;
+    try { renderer.domElement.setPointerCapture(e.pointerId); } catch(_) {}
+  });
+  renderer.domElement.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - lastPointerX, dy = e.clientY - lastPointerY;
+    lastPointerX = e.clientX; lastPointerY = e.clientY;
+    cameraYaw -= dx * 0.006;
+    cameraPitch = THREE.MathUtils.clamp(cameraPitch + dy * 0.003, 0.12, 0.62);
+  });
+  function stopDrag() { dragging = false; }
+  renderer.domElement.addEventListener('pointerup', stopDrag);
+  renderer.domElement.addEventListener('pointercancel', stopDrag);
+  renderer.domElement.addEventListener('lostpointercapture', stopDrag);
+  document.getElementById('reset-player').addEventListener('click', () => {
+    player.position.set(0, 0, 0); player.rotation.y = 0;
+    cameraYaw = 0; cameraPitch = 0.28;
+    held.clear();
+    statusEl.textContent = 'スタート地点に戻りました';
+  });
+
+  // ------------------------------------------------------------------
+  // 11. Gamepad API polling
+  // ------------------------------------------------------------------
+  let activePad = null;
+  window.addEventListener('gamepadconnected', e => {
+    activePad = e.gamepad.index;
+    statusEl.textContent = 'ゲームパッド接続';
+  });
+  window.addEventListener('gamepaddisconnected', e => {
+    if (activePad === e.gamepad.index) activePad = null;
+    statusEl.textContent = 'ゲームパッド切断';
+  });
+  function addGamepadInput() {
+    if (!navigator.getGamepads) return { x: 0, z: 0 };
+    const pads = navigator.getGamepads();
+    let gp = activePad !== null ? pads[activePad] : null;
+    if (!gp) gp = Array.from(pads).find(p => p && p.connected) || null;
+    if (!gp) return { x: 0, z: 0 };
+    const axes = gp.axes || [];
+    let x = Math.abs(axes[0] || 0) > 0.18 ? axes[0] : 0;
+    let z = Math.abs(axes[1] || 0) > 0.18 ? axes[1] : 0;
+    const pressed = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    if (pressed(14)) x = -1;
+    if (pressed(15)) x = 1;
+    if (pressed(12)) z = -1;
+    if (pressed(13)) z = 1;
+    return { x, z };
+  }
+
+  function resize() {
+    const w = Math.max(1, wrap.clientWidth), h = Math.max(1, wrap.clientHeight);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ------------------------------------------------------------------
+  // 12. Main update/render loop
+  // ------------------------------------------------------------------
+  const clock = new THREE.Clock();
+  const camTarget = new THREE.Vector3();
+  const camPosition = new THREE.Vector3();
+  let walkTime = 0;
+  let statusTimer = 0;
+  let totalElapsed = 0;
+
+  function updateCamera(dt) {
+    const p = player.position;
+    const horiz = Math.cos(cameraPitch) * cameraDistance;
+    camPosition.set(
+      p.x + Math.sin(cameraYaw) * horiz,
+      p.y + 2.1 + Math.sin(cameraPitch) * cameraDistance,
+      p.z + Math.cos(cameraYaw) * horiz
+    );
+    camera.position.lerp(camPosition, 1 - Math.exp(-7 * dt));
+    camTarget.set(p.x, p.y + 1.1, p.z);
+    camera.lookAt(camTarget);
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    totalElapsed += dt;
+
+    let forward = (held.has('forward') ? 1 : 0) - (held.has('back') ? 1 : 0);
+    let strafe = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
+    const pad = addGamepadInput();
+    strafe += pad.x;
+    forward -= pad.z;
+    const mag = Math.hypot(strafe, forward);
+    const moving = mag > 0.08;
+
+    if (moving) {
+      strafe /= Math.max(1, mag); forward /= Math.max(1, mag);
+      const forwardX = -Math.sin(cameraYaw), forwardZ = -Math.cos(cameraYaw);
+      const rightX = Math.cos(cameraYaw), rightZ = -Math.sin(cameraYaw);
+      const dx = (forwardX * forward + rightX * strafe) * 5.0 * dt;
+      const dz = (forwardZ * forward + rightZ * strafe) * 5.0 * dt;
+      tryMove(dx, dz);
+      checkTreasureCollision();
+      const realDx = dx, realDz = dz;
+      if (Math.abs(realDx) + Math.abs(realDz) > 0.0001) {
+        const targetYaw = Math.atan2(-realDx, -realDz);
+        let diff = targetYaw - player.rotation.y;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        player.rotation.y += diff * Math.min(1, dt * 11);
+      }
+      walkTime += dt * 10;
+      const swing = Math.sin(walkTime) * 0.48;
+      legL.rotation.x = swing; legR.rotation.x = -swing;
+      armL.rotation.x = -swing * 0.75; armR.rotation.x = swing * 0.75;
+      visual.position.y = Math.abs(Math.sin(walkTime * 2)) * 0.055;
+      if (statusTimer <= 0) statusEl.textContent = '雪原を探索中…';
+    } else {
+      legL.rotation.x *= 0.78; legR.rotation.x *= 0.78;
+      armL.rotation.x *= 0.78; armR.rotation.x *= 0.78;
+      visual.position.y *= 0.75;
+    }
+    if (statusTimer > 0) statusTimer -= dt;
+
+    // フィールドの降雪アニメーション（プレイヤーの周囲を追従）
+    const wArr = worldSnowGeo.attributes.position.array;
+    for (let i = 0; i < worldSnowCount; i++) {
+      wArr[i * 3 + 1] -= worldSnowSpeed[i] * dt;
+      wArr[i * 3] += Math.sin(totalElapsed * 0.9 + i) * 0.3 * dt;
+      if (wArr[i * 3 + 1] < 0) {
+        wArr[i * 3 + 1] = 22 + Math.random() * 4;
+        wArr[i * 3] = player.position.x + (Math.random() - 0.5) * 60;
+        wArr[i * 3 + 2] = player.position.z + (Math.random() - 0.5) * 60;
+      }
+    }
+    worldSnowGeo.attributes.position.needsUpdate = true;
+
+    // スノードーム内の雪・ラメ更新
+    if (snowGlobeController) {
+      snowGlobeController.update(dt, totalElapsed);
+    }
+
+    water.material.opacity = 0.88 + Math.sin(performance.now() * 0.0014) * 0.035;
+    updateCamera(dt);
+    positionEl.textContent = `位置 X: ${player.position.x.toFixed(1)} / Z: ${player.position.z.toFixed(1)}`;
+    renderer.render(scene, camera);
+  }
+
+  statusEl.textContent = '準備完了：雪だるま・大きなスノードームを配置';
+  animate();
+} catch (err) {
+  console.error('Three.js initialization failed:', err);
+  errorEl.style.display = 'grid';
+  statusEl.textContent = '初期化エラー';
+}
+
+// ------------------------------------------------------------------
+// 賞品発表画面（大きなスノードーム3D演出）
+// ------------------------------------------------------------------
+let prizeAnimId = null;
+function startPrizeScene() {
+  if (prizeAnimId !== null) {
+    cancelAnimationFrame(prizeAnimId);
+    prizeAnimId = null;
+  }
+  const wrap = document.getElementById('prize-scene-wrap');
+  const errorEl = document.getElementById('prize-error');
+  const prizeCard = document.getElementById('prize-card');
+
+  let savedSubtitle = null, savedTitle = null, savedMessage = null;
+  try {
+    savedSubtitle = localStorage.getItem('treasure_subtitle');
+    savedTitle = localStorage.getItem('treasure_title');
+    savedMessage = localStorage.getItem('treasure_message');
+  } catch (_) {}
+
+  if (savedSubtitle) document.getElementById('display-subtitle').textContent = savedSubtitle;
+  if (savedTitle) document.getElementById('display-title').textContent = savedTitle;
+  if (savedMessage) document.getElementById('display-message').textContent = savedMessage;
+
+  try {
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x0d1b2a, 18, 48);
+
+    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 100);
+    camera.position.set(0, 2.7, 9.2);
+    camera.lookAt(0, 2.45, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    wrap.appendChild(renderer.domElement);
+
+    const ambient = new THREE.AmbientLight(0xdbeeff, 1.4);
+    scene.add(ambient);
+    const dirLight = new THREE.DirectionalLight(0xfff1cc, 2.2);
+    dirLight.position.set(5, 10, 7);
+    scene.add(dirLight);
+
+    // 大きなスノードームを賞品演出にも配置
+    const prizeGlobe = createSnowGlobe(1.0);
+    scene.add(prizeGlobe.group);
+
+    // 背景に舞う金・白のパーティクル
+    const particleCount = 140;
+    const particleGeo = new THREE.BufferGeometry();
+    const particlePositions = new Float32Array(particleCount * 3);
+    const particleSpeeds = [];
+    for (let i = 0; i < particleCount; i++) {
+      particlePositions[i * 3] = (Math.random() - 0.5) * 10;
+      particlePositions[i * 3 + 1] = Math.random() * 6;
+      particlePositions[i * 3 + 2] = (Math.random() - 0.5) * 6 - 1;
+      particleSpeeds.push({
+        x: (Math.random() - 0.5) * 0.02,
+        y: 0.015 + Math.random() * 0.03
+      });
+    }
+    particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+    const particleMat = new THREE.PointsMaterial({ color: 0xffe484, size: 0.11, transparent: true, opacity: 0.85 });
+    const particles = new THREE.Points(particleGeo, particleMat);
+    scene.add(particles);
+
+    function resize() {
+      const w = Math.max(1, wrap.clientWidth), h = Math.max(1, wrap.clientHeight);
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const clock = new THREE.Clock();
+    setTimeout(() => {
+      prizeCard.classList.add('visible');
+    }, 600);
+
+    function animate() {
+      prizeAnimId = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsedTime = clock.getElapsedTime();
+
+      prizeGlobe.update(dt, elapsedTime);
+      prizeGlobe.group.rotation.y = Math.sin(elapsedTime * 0.45) * 0.28;
+      prizeGlobe.group.position.y = Math.sin(elapsedTime * 1.4) * 0.08;
+
+      const posArr = particleGeo.attributes.position.array;
+      for (let i = 0; i < particleCount; i++) {
+        posArr[i * 3 + 1] += particleSpeeds[i].y;
+        posArr[i * 3] += particleSpeeds[i].x;
+        if (posArr[i * 3 + 1] > 6.5) {
+          posArr[i * 3 + 1] = -0.5;
+          posArr[i * 3] = (Math.random() - 0.5) * 10;
+        }
+      }
+      particleGeo.attributes.position.needsUpdate = true;
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  } catch (e) {
+    console.error(e);
+    errorEl.style.display = 'grid';
+  }
+}
+
+function closeTreasurePrize() {
+  if (prizeAnimId !== null) {
+    cancelAnimationFrame(prizeAnimId);
+    prizeAnimId = null;
+  }
+  document.getElementById('prize-screen').classList.remove('active');
+  document.getElementById('scene-wrap').style.visibility = '';
+  document.querySelector('header').style.visibility = '';
+  document.querySelector('.bottom').style.visibility = '';
+}
+document.getElementById('replay-btn').addEventListener('click', () => {
+  const wrap = document.getElementById('prize-scene-wrap');
+  wrap.innerHTML = '';
+  document.getElementById('prize-card').classList.remove('visible');
+  document.getElementById('prize-error').style.display = 'none';
+  startPrizeScene();
+});
+document.getElementById('back-to-game').addEventListener('click', closeTreasurePrize);
+
+const modal = document.getElementById('settings-modal');
+document.getElementById('open-settings-btn').addEventListener('click', () => modal.classList.add('active'));
+document.getElementById('cancel-settings').addEventListener('click', () => modal.classList.remove('active'));
+document.getElementById('save-settings').addEventListener('click', () => {
+  const sub = document.getElementById('input-subtitle').value;
+  const tit = document.getElementById('input-title').value;
+  const msg = document.getElementById('input-message').value;
+  try {
+    localStorage.setItem('treasure_subtitle', sub);
+    localStorage.setItem('treasure_title', tit);
+    localStorage.setItem('treasure_message', msg);
+  } catch (_) {}
+  document.getElementById('display-subtitle').textContent = sub;
+  document.getElementById('display-title').textContent = tit;
+  document.getElementById('display-message').textContent = msg;
+  modal.classList.remove('active');
+  alert('賞品の内容を更新しました！');
+});
+</script>
+
+<style>
+  .ui-overlay {
+    position: absolute; inset: 0; z-index: 2; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+    padding: 24px;
+  }
+  .header-title {
+    background: rgba(19, 31, 43, 0.88);
+    border: 2px solid var(--accent);
+    padding: 10px 24px;
+    border-radius: 50px;
+    font-size: clamp(18px, 4vw, 26px);
+    font-weight: bold;
+    color: var(--accent);
+    box-shadow: 0 0 20px rgba(255, 209, 102, 0.45);
+    text-align: center;
+    margin-top: 10px;
+    animation: pulse 2s infinite alternate;
+  }
+  @keyframes pulse {
+    0% { transform: scale(1); box-shadow: 0 0 15px rgba(255, 209, 102, 0.4); }
+    100% { transform: scale(1.05); box-shadow: 0 0 30px rgba(255, 209, 102, 0.8); }
+  }
+
+  .prize-card {
+    pointer-events: auto;
+    background: radial-gradient(circle, rgba(60, 22, 28, 0.94) 0%, rgba(16, 26, 40, 0.94) 100%);
+    border: 3px solid var(--accent);
+    border-radius: 20px;
+    padding: 28px 36px;
+    text-align: center;
+    max-width: min(500px, 92vw);
+    box-shadow: 0 0 50px rgba(255, 209, 102, 0.55);
+    opacity: 0;
+    transform: translateY(40px) scale(0.85);
+    transition: opacity 0.8s ease, transform 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  }
+  .prize-card.visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  .prize-subtitle { font-size: clamp(14px, 2.5vw, 18px); color: #ffe39b; margin-bottom: 8px; }
+  .prize-name {
+    font-size: clamp(24px, 5vw, 38px);
+    font-weight: 900;
+    color: #fff;
+    text-shadow: 0 0 10px #ffea79, 0 0 20px #ff9800;
+    margin: 12px 0 16px;
+    line-height: 1.3;
+  }
+  .prize-desc { font-size: clamp(13px, 2vw, 15px); color: #c7d8e8; }
+
+  .bottom-area {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+    z-index: 3;
+  }
+  .controls-bar { display: flex; gap: 12px; }
+  button.action-btn {
+    font: inherit; cursor: pointer;
+    background: linear-gradient(135deg, #ffd166, #ff9800);
+    color: #000;
+    font-weight: bold;
+    border: none;
+    border-radius: 30px;
+    padding: 12px 22px;
+    font-size: 14px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    transition: transform 0.1s, filter 0.2s;
+  }
+  button.action-btn:hover { filter: brightness(1.15); transform: translateY(-2px); }
+  button.action-btn:active { transform: translateY(1px); }
+  button.secondary-btn {
+    background: #23394d; color: var(--text); border: 1px solid #4d6b82;
+  }
+  button.secondary-btn:hover { background: #2e4b66; }
+
+  .back-link {
+    font-size: 13px; color: var(--muted); text-decoration: underline; cursor: pointer;
+  }
+  .back-link:hover { color: #fff; }
+
+  .settings-modal {
+    position: absolute; inset: 0; z-index: 10;
+    background: rgba(0, 0, 0, 0.85);
+    display: none; justify-content: center; align-items: center;
+    padding: 20px;
+  }
+  .settings-modal.active { display: flex; }
+  .settings-content {
+    background: #172636;
+    border: 1px solid #4d6b82;
+    border-radius: 16px;
+    padding: 24px;
+    width: 100%; max-width: 420px;
+    color: var(--text);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+  }
+  .settings-content h2 { margin-top: 0; font-size: 18px; color: var(--accent); }
+  .form-group { margin-bottom: 16px; text-align: left; }
+  .form-group label { display: block; font-size: 12px; margin-bottom: 6px; color: #b8cad8; }
+  .form-group input, .form-group textarea {
+    width: 100%; padding: 10px; border-radius: 8px;
+    border: 1px solid #355068; background: #0e1722; color: #fff;
+    font-family: inherit; font-size: 14px;
+  }
+  .settings-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+
+  #prize-screen { display:none; position:absolute; inset:0; z-index:50; }
+  #prize-screen.active { display:block; }
+  #prize-scene-wrap { position:absolute; inset:0; z-index:1; background:radial-gradient(circle at center, #1d3557 0%, #0b132b 100%); }
+  #prize-error { display:none; position:absolute; inset:0; z-index:20; padding:30px; background:#131f2b; color:white; align-content:center; text-align:center; line-height:1.7; }
+</style>
+
+<div id="prize-screen" aria-label="スノードームの賞品発表">
+  <main id="prize-scene-wrap" aria-label="スノードーム3D演出"></main>
+
+  <div class="ui-overlay">
+    <div class="header-title">🎄 大きなスノードームをみつけた！ 🎄</div>
+
+    <div class="prize-card" id="prize-card">
+      <div class="prize-subtitle" id="display-subtitle">メリークリスマス！ しょうひんは・・・</div>
+      <div class="prize-name" id="display-title">🎁 やよい賞Get!! 🎁</div>
+      <div class="prize-desc" id="display-message">おうちの人に この画面をみせてね！</div>
+    </div>
+
+    <div class="bottom-area">
+      <div class="controls-bar">
+        <button class="action-btn secondary-btn" id="open-settings-btn" type="button">⚙️ 賞品の設定（大人用）</button>
+        <button class="action-btn" id="replay-btn" type="button">🔄 もう一度みる</button>
+      </div>
+      <span class="back-link" id="back-to-game">← ゲームのフィールドに戻る</span>
+    </div>
+  </div>
+
+  <div class="settings-modal" id="settings-modal">
+    <div class="settings-content">
+      <h2>🎁 賞品内容のかんたん変更</h2>
+      <div class="form-group">
+        <label for="input-subtitle">うえのメッセージ</label>
+        <input type="text" id="input-subtitle" value="メリークリスマス！ しょうひんは・・・">
+      </div>
+      <div class="form-group">
+        <label for="input-title">しょうひんのなまえ（大きく表示）</label>
+        <input type="text" id="input-title" value="🎁 やよい賞Get!! 🎁">
+      </div>
+      <div class="form-group">
+        <label for="input-message">したのメッセージ</label>
+        <textarea id="input-message" rows="2">おうちの人に この画面をみせてね！</textarea>
+      </div>
+      <div class="settings-actions">
+        <button class="action-btn secondary-btn" id="cancel-settings" type="button">キャンセル</button>
+        <button class="action-btn" id="save-settings" type="button">ほぞんして更新</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="prize-error">3D演出を初期化できませんでした。<br>ブラウザのWebGL設定をご確認ください。</div>
+</div>
+</body>
+</html>
