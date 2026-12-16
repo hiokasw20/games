@@ -1,0 +1,3730 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>HUNTER — ハンティングアクション（2D）</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>⚔️</text></svg>">
+<style>
+  html, body { margin:0; padding:0; height:100%; background:#0b0e16; overflow:hidden; }
+  body { display:flex; align-items:center; justify-content:center; font-family:sans-serif; }
+  #wrap {
+    position:relative;
+    height:min(100dvh, 133.33vw);
+    aspect-ratio:480/640;
+    box-shadow:0 0 40px rgba(0,0,0,0.6);
+  }
+  #wrap canvas {
+    position:absolute; inset:0;
+    display:block;
+    width:100%; height:100%;
+    touch-action:none;
+    user-select:none;
+    -webkit-user-select:none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #game { background:#1d2b53; }
+  /* 2-layer mode: WebGL world behind transparent 2D HUD. Hidden until 3D init succeeds. */
+  #gl-canvas { display:none; background:#1d2b53; }
+  #hud-canvas { display:none; background:transparent; }
+  body.mode-3d #gl-canvas { display:block; }
+  body.mode-3d #hud-canvas { display:block; }
+  body.mode-3d #game { display:none; }
+  @media (max-width:480px){ #wrap{ width:100vw; height:auto; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="gl-canvas" width="480" height="640"></canvas>
+  <canvas id="hud-canvas" width="480" height="640" tabindex="0"></canvas>
+  <canvas id="game" width="480" height="640" tabindex="0"></canvas>
+</div>
+<noscript><p style="color:#fff;text-align:center">このゲームにはJavaScriptが必要です。</p></noscript>
+<script>
+(function () {
+  const __mods = Object.create(null);
+  const __cache = Object.create(null);
+  function __def(id, fn) { __mods[id] = fn; }
+  function __req(id) {
+    if (__cache[id]) return __cache[id];
+    const fn = __mods[id];
+    if (!fn) throw new Error('Missing module: ' + id);
+    const exp = {};
+    __cache[id] = exp;
+    fn(exp, __req);
+    return exp;
+  }
+
+  __def('game/constants.js', function (__exp, __req) {
+// Shared game data. Pure data, no browser APIs.
+const VIEW_W = 480;
+const VIEW_H = 640;
+const WORLD_W = 960;
+const WORLD_H = 960;
+const DT = 1 / 60;
+const QUEST_TIME_LIMIT = 300 * 60; // 300 seconds in frames
+const PLAYER_RADIUS = 18;
+const WEAPONS = {
+  great: {
+    id: 'great', name: '大剣', en: 'GREAT SWORD',
+    speedMul: 0.92, staminaCostPerSwing: 6, sharpPerHit: 7,
+    range: 118, arc: 1.85,
+    damages: [38, 62, 96], flinch: [32, 48, 72],
+    startup: 9, active: 7, recovery: 24, cooldown: 0,
+    chargePerStage: 28, color: '#c8ccd4', accent: '#8fb7ff', desc: '溜め斬りで一撃崩し',
+  },
+  dual: {
+    id: 'dual', name: '双剣', en: 'DUAL BLADES',
+    speedMul: 1.08, staminaCostPerSwing: 3, sharpPerHit: 5,
+    range: 82, arc: 2.1,
+    damages: [13, 15, 21], flinch: [16, 18, 26],
+    startup: 4, active: 6, recovery: 9, cooldown: 13,
+    chargePerStage: 0, color: '#ffe08a', accent: '#ffb347', desc: '高速3段コンボ',
+  },
+  bow: {
+    id: 'bow', name: '弓', en: 'BOW',
+    speedMul: 0.98, staminaCostPerSwing: 4, sharpPerHit: 0,
+    range: 560, arc: 0.5,
+    damages: [16], flinch: [10],
+    startup: 0, active: 1, recovery: 0, cooldown: 24,
+    chargePerStage: 0, color: '#9fe8a9', accent: '#6bff8f', desc: '中距離で威力1.3倍',
+  },
+};
+const WEAPON_ORDER = ['great', 'dual', 'bow'];
+const MONSTERS = {
+  dosgureed: {
+    id: 'dosgureed', name: 'ドスグリード', title: '森の牙竜', field: 'forest',
+    hp: 1050, speed: 1.9, bodyR: 42, headR: 26, partR: 30, headHp: 340, partHp: 310,
+    partName: 'tail', partLabel: '尻尾',
+    zenny: 1200, materials: { '牙素材': 3, '獣皮': 2, '素材': 2 },
+    breakBonusZenny: 400, breakMaterials: { '上牙': 1 },
+    bodyColor: '#7fae4c', bellyColor: '#cfe3a1', darkColor: '#3f621f', wingColor: '#9ccb6b',
+    scale: 1, attacks: ['bite', 'charge', 'tailspin'], bestWeapon: 'great', weaponMatchup: { great: 1.25, dual: 1.0, bow: 0.8 },
+  },
+  venombeak: {
+    id: 'venombeak', name: 'ヴェノムビーク', title: '毒吐き鳥竜', field: 'swamp',
+    hp: 1450, speed: 2.0, bodyR: 44, headR: 28, partR: 32, headHp: 410, partHp: 360,
+    partName: 'wing', partLabel: '翼',
+    zenny: 2200, materials: { '毒袋': 3, '鳥竜皮': 2, '素材': 3 },
+    breakBonusZenny: 700, breakMaterials: { '毒腺': 1 },
+    bodyColor: '#b06fc0', bellyColor: '#e6c3ee', darkColor: '#6d2f7d', wingColor: '#d9a0e8',
+    scale: 1, attacks: ['pounce', 'poisonFan', 'triplePeck'], bestWeapon: 'bow', weaponMatchup: { great: 0.85, dual: 1.05, bow: 1.25 },
+  },
+  ignisleus: {
+    id: 'ignisleus', name: 'イグニスレウス', title: '空の王者・飛竜', field: 'volcano',
+    hp: 1900, speed: 2.25, bodyR: 48, headR: 30, partR: 32, headHp: 500, partHp: 440,
+    partName: 'tail', partLabel: '尻尾',
+    zenny: 3800, materials: { '炎翼': 3, '轟鱗': 3, '素材': 4 },
+    breakBonusZenny: 1100, breakMaterials: { '炎尾': 1 },
+    bodyColor: '#d96f32', bellyColor: '#ffd9a3', darkColor: '#7a2d12', wingColor: '#ff9d5c',
+    scale: 1.08, attacks: ['flameBreath', 'glide', 'somersault'], bestWeapon: 'dual', weaponMatchup: { great: 1.0, dual: 1.25, bow: 0.85 },
+  },
+  vulgrea: {
+    id: 'vulgrea', name: 'バルグレア', title: '滅尽の古龍', field: 'tower',
+    hp: 2550, speed: 2.45, bodyR: 54, headR: 34, partR: 36, headHp: 630, partHp: 540,
+    partName: 'wing', partLabel: '翼',
+    zenny: 6500, materials: { '滅尽鱗': 4, '古龍角': 2, '素材': 5 },
+    breakBonusZenny: 1800, breakMaterials: { '滅尽翼': 1 },
+    bodyColor: '#5f6fb8', bellyColor: '#c3cdf5', darkColor: '#232a52', wingColor: '#93a5f0',
+    scale: 1.18, attacks: ['clawCombo', 'roar', 'meteor'], bestWeapon: 'great', weaponMatchup: { great: 1.15, dual: 1.15, bow: 0.8 },
+  },
+};
+const QUESTS = [
+  { id: 1, monsterId: 'dosgureed', name: 'QUEST 1', fieldLabel: '森', recommended: '武器Lv1〜2', rewardNote: '牙素材' },
+  { id: 2, monsterId: 'venombeak', name: 'QUEST 2', fieldLabel: '沼地', recommended: '武器Lv2〜3', rewardNote: '毒袋' },
+  { id: 3, monsterId: 'ignisleus', name: 'QUEST 3', fieldLabel: '火山', recommended: '武器Lv3〜4', rewardNote: '炎翼' },
+  { id: 4, monsterId: 'vulgrea', name: 'QUEST 4', fieldLabel: '古塔', recommended: '武器Lv4〜5', rewardNote: '滅尽鱗' },
+];
+const FIELD_INFO = {
+  forest: { name: '森', sky: '#2e5d2a', ground: '#4c7a3d', ground2: '#5d8f49', accent: '#9be15d', decor: 'tree' },
+  swamp: { name: '沼地', sky: '#3b4f3a', ground: '#6b7351', ground2: '#7c855c', accent: '#b7e07a', decor: 'pool' },
+  volcano: { name: '火山', sky: '#3a1f18', ground: '#5a3a30', ground2: '#6b4638', accent: '#ff8c42', decor: 'lava' },
+  tower: { name: '古塔', sky: '#2b2f45', ground: '#565d7d', ground2: '#666e92', accent: '#aebaff', decor: 'pillar' },
+};
+
+// Field obstacles (logical coords). solid = blocks movement (circle push-out);
+// slowPlayer/slowMonster = speed multiplier while inside (ponds, grass, lava).
+// Placement keeps the spawn lane (player south / monster north) and the arena
+// centre clear so hunts and the AI hunter are never hard-stuck.
+const FIELD_OBSTACLES = {
+  forest: [
+    { kind: 'tree', x: 210, y: 250, r: 30, solid: true },
+    { kind: 'tree', x: 750, y: 290, r: 32, solid: true },
+    { kind: 'tree', x: 250, y: 725, r: 30, solid: true },
+    { kind: 'tree', x: 715, y: 700, r: 28, solid: true },
+    { kind: 'rock', x: 175, y: 490, r: 34, solid: true },
+    { kind: 'rock', x: 795, y: 505, r: 30, solid: true },
+    { kind: 'stone', x: 335, y: 175, r: 18, solid: true },
+    { kind: 'stone', x: 640, y: 825, r: 18, solid: true },
+    { kind: 'grass', x: 295, y: 375, r: 48, slowPlayer: 0.88, slowMonster: 0.96 },
+    { kind: 'grass', x: 665, y: 565, r: 48, slowPlayer: 0.88, slowMonster: 0.96 },
+    { kind: 'pond', x: 705, y: 765, r: 62, slowPlayer: 0.55, slowMonster: 0.75 },
+  ],
+  swamp: [
+    { kind: 'pond', x: 245, y: 295, r: 72, slowPlayer: 0.5, slowMonster: 0.7 },
+    { kind: 'pond', x: 715, y: 325, r: 66, slowPlayer: 0.5, slowMonster: 0.7 },
+    { kind: 'pond', x: 295, y: 705, r: 68, slowPlayer: 0.5, slowMonster: 0.7 },
+    { kind: 'pond', x: 650, y: 735, r: 54, slowPlayer: 0.55, slowMonster: 0.75 },
+    { kind: 'deadtree', x: 175, y: 520, r: 26, solid: true },
+    { kind: 'deadtree', x: 800, y: 500, r: 26, solid: true },
+    { kind: 'rock', x: 360, y: 185, r: 26, solid: true },
+    { kind: 'stone', x: 620, y: 815, r: 18, solid: true },
+    { kind: 'grass', x: 270, y: 470, r: 50, slowPlayer: 0.85, slowMonster: 0.95 },
+    { kind: 'grass', x: 700, y: 580, r: 50, slowPlayer: 0.85, slowMonster: 0.95 },
+  ],
+  volcano: [
+    { kind: 'lava', x: 255, y: 335, r: 60, slowPlayer: 0.6, slowMonster: 0.8 },
+    { kind: 'lava', x: 705, y: 645, r: 68, slowPlayer: 0.6, slowMonster: 0.8 },
+    { kind: 'spire', x: 200, y: 520, r: 30, solid: true },
+    { kind: 'spire', x: 770, y: 480, r: 32, solid: true },
+    { kind: 'spire', x: 330, y: 185, r: 24, solid: true },
+    { kind: 'rock', x: 640, y: 820, r: 32, solid: true },
+    { kind: 'rock', x: 260, y: 740, r: 28, solid: true },
+    { kind: 'stone', x: 610, y: 210, r: 18, solid: true },
+    { kind: 'grass', x: 300, y: 450, r: 44, slowPlayer: 0.9, slowMonster: 0.97 },
+    { kind: 'grass', x: 675, y: 420, r: 44, slowPlayer: 0.9, slowMonster: 0.97 },
+  ],
+  tower: [
+    { kind: 'pillar', x: 235, y: 275, r: 30, solid: true },
+    { kind: 'pillar', x: 725, y: 275, r: 30, solid: true },
+    { kind: 'pillar', x: 235, y: 695, r: 30, solid: true },
+    { kind: 'pillar', x: 725, y: 695, r: 32, solid: true },
+    { kind: 'rock', x: 180, y: 490, r: 30, solid: true },
+    { kind: 'rock', x: 790, y: 490, r: 30, solid: true },
+    { kind: 'stone', x: 345, y: 180, r: 18, solid: true },
+    { kind: 'stone', x: 630, y: 820, r: 18, solid: true },
+    { kind: 'grass', x: 295, y: 460, r: 46, slowPlayer: 0.9, slowMonster: 0.97 },
+    { kind: 'grass', x: 670, y: 540, r: 46, slowPlayer: 0.9, slowMonster: 0.97 },
+    { kind: 'pond', x: 475, y: 800, r: 54, slowPlayer: 0.55, slowMonster: 0.75 },
+  ],
+};
+
+// Upgrade costs indexed by current level (1..4 -> next)
+const MAX_EQUIP_LV = 10;
+const WEAPON_COST_ZENNY = {
+  1: 400, 2: 900, 3: 1600, 4: 2600,
+  5: 3800, 6: 5200, 7: 7000, 8: 9200, 9: 12000,
+};
+const ARMOR_COST_ZENNY = {
+  1: 350, 2: 800, 3: 1400, 4: 2200,
+  5: 3200, 6: 4500, 7: 6000, 8: 8000, 9: 10500,
+};
+function upgradeMaterialCost(level) { return level * 2; }
+const RANK_TIERS = {
+  low:  { id: 'low',  label: '下位',     hpMul: 1.0, atkMul: 1.0,  spdMul: 1.0,  teleMul: 1.0,  rewardMul: 1.0, maxLv: 5 },
+  high: { id: 'high', label: '上位 ★',   hpMul: 1.85, atkMul: 1.45, spdMul: 1.18, teleMul: 0.82, rewardMul: 1.9, maxLv: 8 },
+  g:    { id: 'g',    label: 'G級 ★★',  hpMul: 3.0, atkMul: 1.95, spdMul: 1.32, teleMul: 0.68, rewardMul: 3.2, maxLv: 10 },
+};
+const RANK_ORDER = ['low', 'high', 'g'];
+const REWARD_BREAK_ZENNY = 300;
+
+__exp.upgradeMaterialCost = upgradeMaterialCost;
+__exp.VIEW_W = VIEW_W;
+__exp.VIEW_H = VIEW_H;
+__exp.WORLD_W = WORLD_W;
+__exp.WORLD_H = WORLD_H;
+__exp.DT = DT;
+__exp.QUEST_TIME_LIMIT = QUEST_TIME_LIMIT;
+__exp.PLAYER_RADIUS = PLAYER_RADIUS;
+__exp.WEAPONS = WEAPONS;
+__exp.WEAPON_ORDER = WEAPON_ORDER;
+__exp.MONSTERS = MONSTERS;
+__exp.QUESTS = QUESTS;
+__exp.FIELD_INFO = FIELD_INFO;
+__exp.FIELD_OBSTACLES = FIELD_OBSTACLES;
+__exp.MAX_EQUIP_LV = MAX_EQUIP_LV;
+__exp.WEAPON_COST_ZENNY = WEAPON_COST_ZENNY;
+__exp.ARMOR_COST_ZENNY = ARMOR_COST_ZENNY;
+__exp.RANK_TIERS = RANK_TIERS;
+__exp.RANK_ORDER = RANK_ORDER;
+__exp.REWARD_BREAK_ZENNY = REWARD_BREAK_ZENNY;
+  });
+
+  __def('game/rng.js', function (__exp, __req) {
+// Seeded deterministic RNG (mulberry32). No browser APIs.
+class RNG {
+  constructor(seed = 1234567) {
+    this.state = (seed >>> 0) || 2463534242;
+  }
+  next() {
+    let t = (this.state += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  float() { return this.next(); }
+  range(min, max) { return min + this.next() * (max - min); }
+  int(min, max) { return Math.floor(this.range(min, max + 1)); }
+  chance(p) { return this.next() < p; }
+  choice(arr) { return arr.length ? arr[Math.floor(this.next() * arr.length)] : undefined; }
+  angle() { return this.next() * Math.PI * 2; }
+}
+function createRNG(seed) { return new RNG(seed); }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
+function angleDiff(a, b) {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+__exp.createRNG = createRNG;
+__exp.clamp = clamp;
+__exp.dist = dist;
+__exp.angleDiff = angleDiff;
+__exp.lerp = lerp;
+__exp.RNG = RNG;
+  });
+
+  __def('game/obstacles.js', function (__exp, __req) {
+// Field obstacles: solid push-out + entry-load (speed) zones. Pure logic.
+const { FIELD_OBSTACLES } = __req('game/constants.js');
+function obstaclesForField(fieldId) {
+  const list = FIELD_OBSTACLES[fieldId] || FIELD_OBSTACLES.forest || [];
+  return list.map((o) => ({ ...o }));
+}
+function isSolid(o) { return !!o.solid; }
+
+// Combined speed multiplier at (x,y). Pond/grass/lava zones multiply together.
+function speedFactorAt(list, x, y, forMonster = false) {
+  if (!list || !list.length) return 1;
+  let f = 1;
+  for (const o of list) {
+    const s = forMonster ? o.slowMonster : o.slowPlayer;
+    if (s == null) continue;
+    const dx = x - o.x, dy = y - o.y;
+    if (dx * dx + dy * dy < o.r * o.r) f *= s;
+  }
+  return Math.max(0.3, Math.min(1, f));
+}
+function pointInSlowZone(list, x, y) {
+  if (!list) return null;
+  for (const o of list) {
+    if (o.slowPlayer == null && o.slowMonster == null) continue;
+    const dx = x - o.x, dy = y - o.y;
+    if (dx * dx + dy * dy < o.r * o.r) return o;
+  }
+  return null;
+}
+// Push a circle entity {x,y} out of every solid obstacle circle (mutates pos).
+function resolveSolidCollisions(pos, radius, list) {
+  if (!list || !list.length) return pos;
+  for (const o of list) {
+    if (!o.solid) continue;
+    const min = o.r + radius;
+    let dx = pos.x - o.x, dy = pos.y - o.y;
+    let d = Math.hypot(dx, dy);
+    if (d >= min) continue;
+    if (d < 0.001) { dx = 1; dy = 0; d = 1; }
+    pos.x = o.x + (dx / d) * min;
+    pos.y = o.y + (dy / d) * min;
+  }
+  return pos;
+}
+
+__exp.obstaclesForField = obstaclesForField;
+__exp.isSolid = isSolid;
+__exp.speedFactorAt = speedFactorAt;
+__exp.pointInSlowZone = pointInSlowZone;
+__exp.resolveSolidCollisions = resolveSolidCollisions;
+  });
+
+  __def('game/profile.js', function (__exp, __req) {
+// Profile / progression / save-data logic. Pure, no browser APIs.
+const { WEAPON_COST_ZENNY, ARMOR_COST_ZENNY, upgradeMaterialCost, WEAPON_ORDER, RANK_TIERS, RANK_ORDER, MAX_EQUIP_LV } = __req('game/constants.js');
+function createProfile() {
+  return {
+    zenny: 0,
+    materials: {},
+    weaponType: 'great',
+    weaponLv: 1,
+    armorLv: 1,
+    cleared: {},
+    bestTimes: {},
+    clearedHigh: {},
+    clearedG: {},
+    rankTier: 'low',
+    unlockedRank: 'low',
+    challengeMode: false,
+    hr: 1,
+    totalKills: 0,
+    createdAtSave: 0,
+  };
+}
+function maxEquipLvFor(profile) {
+  const tier = RANK_TIERS[profile && profile.unlockedRank] || RANK_TIERS.low;
+  return tier.maxLv || 5;
+}
+function num(v, dflt, lo, hi) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return dflt;
+  return Math.min(hi, Math.max(lo, n));
+}
+function sanitizeProfile(raw) {
+  const p = createProfile();
+  if (!raw || typeof raw !== 'object') return p;
+  p.zenny = Math.floor(num(raw.zenny, 0, 0, 99999999));
+  p.unlockedRank = RANK_ORDER.includes(raw.unlockedRank) ? raw.unlockedRank : 'low';
+  p.rankTier = RANK_ORDER.includes(raw.rankTier) ? raw.rankTier : 'low';
+  if (RANK_ORDER.indexOf(p.rankTier) > RANK_ORDER.indexOf(p.unlockedRank)) p.rankTier = p.unlockedRank;
+  p.challengeMode = !!raw.challengeMode;
+  p.hr = Math.floor(num(raw.hr, 1, 1, 999));
+  const maxLv = maxEquipLvFor(p);
+  p.weaponLv = Math.floor(num(raw.weaponLv, 1, 1, maxLv));
+  p.armorLv = Math.floor(num(raw.armorLv, 1, 1, maxLv));
+  p.weaponType = WEAPON_ORDER.includes(raw.weaponType) ? raw.weaponType : 'great';
+  p.totalKills = Math.floor(num(raw.totalKills, 0, 0, 999999));
+  if (raw.materials && typeof raw.materials === 'object') {
+    for (const [k, v] of Object.entries(raw.materials)) {
+      const n = Math.floor(num(v, 0, 0, 999999));
+      if (n > 0 && typeof k === 'string' && k.length) p.materials[k] = n;
+    }
+  }
+  if (raw.cleared && typeof raw.cleared === 'object') {
+    for (let q = 1; q <= 4; q++) if (raw.cleared[q] || raw.cleared[String(q)]) p.cleared[q] = true;
+  }
+  if (raw.clearedHigh && typeof raw.clearedHigh === 'object') {
+    for (let q = 1; q <= 4; q++) if (raw.clearedHigh[q] || raw.clearedHigh[String(q)]) p.clearedHigh[q] = true;
+  }
+  if (raw.clearedG && typeof raw.clearedG === 'object') {
+    for (let q = 1; q <= 4; q++) if (raw.clearedG[q] || raw.clearedG[String(q)]) p.clearedG[q] = true;
+  }
+  if (raw.bestTimes && typeof raw.bestTimes === 'object') {
+    for (let q = 1; q <= 4; q++) {
+      const v = raw.bestTimes[q] ?? raw.bestTimes[String(q)];
+      if (Number.isFinite(Number(v)) && Number(v) > 0) p.bestTimes[q] = Number(v);
+    }
+  }
+  return p;
+}
+function weaponCost(profile) {
+  const maxLv = maxEquipLvFor(profile);
+  if (profile.weaponLv >= maxLv || profile.weaponLv >= MAX_EQUIP_LV) return null;
+  return { zenny: WEAPON_COST_ZENNY[profile.weaponLv], materials: { '素材': upgradeMaterialCost(profile.weaponLv) } };
+}
+function armorCost(profile) {
+  const maxLv = maxEquipLvFor(profile);
+  if (profile.armorLv >= maxLv || profile.armorLv >= MAX_EQUIP_LV) return null;
+  return { zenny: ARMOR_COST_ZENNY[profile.armorLv], materials: { '素材': upgradeMaterialCost(profile.armorLv) } };
+}
+function canAfford(profile, cost) {
+  if (!cost) return false;
+  if (profile.zenny < cost.zenny) return false;
+  for (const [k, v] of Object.entries(cost.materials)) {
+    if ((profile.materials[k] || 0) < v) return false;
+  }
+  return true;
+}
+function pay(profile, cost) {
+  profile.zenny -= cost.zenny;
+  for (const [k, v] of Object.entries(cost.materials)) profile.materials[k] -= v;
+}
+function upgradeWeapon(profile) {
+  const cost = weaponCost(profile);
+  if (!cost) return { ok: false, reason: 'MAX' };
+  if (!canAfford(profile, cost)) return { ok: false, reason: 'INSUFFICIENT', cost };
+  pay(profile, cost); profile.weaponLv++;
+  return { ok: true, cost, level: profile.weaponLv };
+}
+function upgradeArmor(profile) {
+  const cost = armorCost(profile);
+  if (!cost) return { ok: false, reason: 'MAX' };
+  if (!canAfford(profile, cost)) return { ok: false, reason: 'INSUFFICIENT', cost };
+  pay(profile, cost); profile.armorLv++;
+  return { ok: true, cost, level: profile.armorLv };
+}
+function cycleWeapon(profile) {
+  const i = WEAPON_ORDER.indexOf(profile.weaponType);
+  profile.weaponType = WEAPON_ORDER[(i + 1) % WEAPON_ORDER.length];
+  return profile.weaponType;
+}
+function setWeapon(profile, type) {
+  if (WEAPON_ORDER.includes(type)) profile.weaponType = type;
+  return profile.weaponType;
+}
+function cycleRank(profile) {
+  const maxIdx = Math.max(0, RANK_ORDER.indexOf(profile.unlockedRank || 'low'));
+  const curIdx = Math.max(0, RANK_ORDER.indexOf(profile.rankTier || 'low'));
+  profile.rankTier = RANK_ORDER[(curIdx + 1) % (maxIdx + 1)];
+  return profile.rankTier;
+}
+function applyRewards(profile, rewards) {
+  if (!rewards) return profile;
+  profile.zenny += Math.max(0, Math.floor(rewards.zenny || 0));
+  for (const [k, v] of Object.entries(rewards.materials || {})) {
+    profile.materials[k] = (profile.materials[k] || 0) + Math.max(0, Math.floor(v));
+  }
+  if (rewards.questId) {
+    const tier = rewards.rankTier || profile.rankTier || 'low';
+    if (tier === 'g') { profile.clearedG = profile.clearedG || {}; profile.clearedG[rewards.questId] = true; }
+    else if (tier === 'high') { profile.clearedHigh = profile.clearedHigh || {}; profile.clearedHigh[rewards.questId] = true; }
+    profile.cleared[rewards.questId] = true;
+    const t = rewards.timeSec;
+    if (Number.isFinite(t) && t > 0) {
+      const prev = profile.bestTimes[rewards.questId];
+      if (!prev || t < prev) profile.bestTimes[rewards.questId] = Math.round(t * 10) / 10;
+    }
+  }
+  profile.totalKills++;
+  profile.hr = Math.min(999, 1 + profile.totalKills + (profile.unlockedRank === 'high' ? 5 : profile.unlockedRank === 'g' ? 15 : 0));
+  if ([1, 2, 3, 4].every(q => profile.cleared[q]) && profile.unlockedRank === 'low') {
+    profile.unlockedRank = 'high';
+  }
+  if (profile.clearedHigh && [1, 2, 3, 4].every(q => profile.clearedHigh[q]) && profile.unlockedRank !== 'g') {
+    profile.unlockedRank = 'g';
+  }
+  return profile;
+}
+function serializeProfile(profile) {
+  return JSON.stringify(sanitizeProfile(profile));
+}
+function parseProfile(text) {
+  if (typeof text !== 'string' || !text) return createProfile();
+  try { return sanitizeProfile(JSON.parse(text)); }
+  catch { return createProfile(); }
+}
+function weaponDamageFactor(profile) { return 1 + (Math.max(1, profile.weaponLv) - 1) * 0.18; }
+function maxHpForArmor(profile) { return 100 + (Math.max(1, profile.armorLv) - 1) * 25; }
+function defenseFactor(profile) { return Math.max(0.6, 1 - (Math.max(1, profile.armorLv) - 1) * 0.06); }
+
+__exp.createProfile = createProfile;
+__exp.maxEquipLvFor = maxEquipLvFor;
+__exp.sanitizeProfile = sanitizeProfile;
+__exp.weaponCost = weaponCost;
+__exp.armorCost = armorCost;
+__exp.upgradeWeapon = upgradeWeapon;
+__exp.upgradeArmor = upgradeArmor;
+__exp.cycleWeapon = cycleWeapon;
+__exp.setWeapon = setWeapon;
+__exp.cycleRank = cycleRank;
+__exp.applyRewards = applyRewards;
+__exp.serializeProfile = serializeProfile;
+__exp.parseProfile = parseProfile;
+__exp.weaponDamageFactor = weaponDamageFactor;
+__exp.maxHpForArmor = maxHpForArmor;
+__exp.defenseFactor = defenseFactor;
+  });
+
+  __def('game/player.js', function (__exp, __req) {
+// Hunter: movement, dodge i-frames, stamina, heal, sharpen, 3 weapons.
+// Pure logic. Combat with monster is resolved via ctx callbacks from game.js.
+const { WEAPONS, WORLD_W, WORLD_H, PLAYER_RADIUS } = __req('game/constants.js');
+const { clamp, dist } = __req('game/rng.js');
+const { weaponDamageFactor, defenseFactor, maxHpForArmor } = __req('game/profile.js');
+const { speedFactorAt, resolveSolidCollisions } = __req('game/obstacles.js');
+const PLAYER_SPEED = 3.4;
+const DODGE_FRAMES = 22;
+const DODGE_IFRAMES = 12;
+const DODGE_STAMINA = 25;
+const HEAL_FRAMES = 45;
+const HEAL_AMOUNT = 45;
+const SHARPEN_FRAMES = 60;
+function createPlayer(profile, weaponType) {
+  const wt = weaponType || profile.weaponType || 'great';
+  const maxHp = maxHpForArmor(profile);
+  return {
+    x: WORLD_W / 2, y: WORLD_H / 2 + 160,
+    vx: 0, vy: 0, kx: 0, ky: 0,
+    facing: -Math.PI / 2,
+    hp: maxHp, maxHp,
+    stamina: 100, maxStamina: 100,
+    sharpness: 100,
+    potions: 5, maxPotions: 5,
+    weaponType: wt, weaponLv: profile.weaponLv || 1, armorLv: profile.armorLv || 1,
+    weapon: WEAPONS[wt],
+    action: null, // {type,timer,total,...}
+    swing: null,
+    chargeFrames: 0, charging: false,
+    cooldown: 0,
+    comboIndex: 0, comboWindow: 0,
+    dodgeDirX: 0, dodgeDirY: 0,
+    iframeTimer: 0, // generic spawn/hurt protection (not dodge)
+    hurtTimer: 0,
+    justEvadeTimer: 0, justEvadeCount: 0,
+    faints: 0, fainting: false, justFainted: false,
+    walkPhase: 0, moving: false,
+    lastSwingHit: false,
+  };
+}
+function sharpnessTier(p) {
+  if (p.weaponType === 'bow') return { name: 'BOW', mult: 1, color: '#9fe8a9' };
+  if (p.sharpness >= 50) return { name: '緑', mult: 1.15, color: '#5eff7a' };
+  if (p.sharpness >= 20) return { name: '黄', mult: 1.0, color: '#ffe95e' };
+  return { name: '赤', mult: 0.75, color: '#ff6b5e' };
+}
+function bowDistanceFactor(d) {
+  if (d >= 170 && d <= 300) return 1.3;
+  if (d < 120) return 0.75;
+  if (d > 360) return 0.55;
+  return 0.95;
+}
+function isInvincible(p) {
+  return p.iframeTimer > 0 || (p.action && p.action.type === 'dodge' && p.action.timer > p.action.total - DODGE_IFRAMES);
+}
+// Timer convention: action.timer counts DOWN from total.
+// Dodge i-frames: first DODGE_IFRAMES frames => timer > total-DODGE_IFRAMES.
+function dodgeInvincible(p) {
+  return !!(p.action && p.action.type === 'dodge' && p.action.timer > p.action.total - DODGE_IFRAMES);
+}
+
+function busyKind(p) { return p.action ? p.action.type : (p.swing ? 'attack' : null); }
+function tryStartDodge(p, mx, my, events) {
+  if (p.fainting) return false;
+  if (p.action && p.action.type === 'dodge') return false;
+  if (p.swing) return false; // committed to swing
+  if (p.stamina < 15) return false;
+  const len = Math.hypot(mx, my);
+  let dx, dy;
+  if (len > 0.01) { dx = mx / len; dy = my / len; }
+  else { dx = Math.cos(p.facing); dy = Math.sin(p.facing); }
+  p.dodgeDirX = dx; p.dodgeDirY = dy;
+  p.facing = Math.atan2(dy, dx);
+  p.stamina = Math.max(0, p.stamina - DODGE_STAMINA);
+  p.charging = false; p.chargeFrames = 0;
+  p.action = { type: 'dodge', timer: DODGE_FRAMES, total: DODGE_FRAMES };
+  events && events.push({ type: 'dodge', x: p.x, y: p.y });
+  return true;
+}
+
+function startAttackSwing(p, stage, events) {
+  const w = p.weapon;
+  const total = w.startup + w.active + w.recovery;
+  p.swing = {
+    stage, timer: total, total,
+    startup: w.startup, active: w.active, recovery: w.recovery,
+    hitDone: false, angle: p.facing,
+    range: w.range, arc: w.arc,
+    damage: w.damages[stage] || w.damages[0],
+    flinch: w.flinch[stage] || w.flinch[0],
+    sharpMult: sharpnessTier(p).mult,
+  };
+  if (p.weaponType !== 'bow') p.sharpness = Math.max(0, p.sharpness - w.sharpPerHit);
+  else p.stamina = Math.max(0, p.stamina - w.staminaCostPerSwing);
+  p.action = { type: 'attack', timer: total, total };
+  events && events.push({ type: 'swing', weapon: p.weaponType, stage, x: p.x, y: p.y, angle: p.facing });
+}
+function swingActiveNow(p) {
+  if (!p.swing) return false;
+  const elapsed = p.swing.total - p.swing.timer;
+  return elapsed >= p.swing.startup && elapsed < p.swing.startup + p.swing.active;
+}
+function chargeStage(p) {
+  if (p.weaponType !== 'great') return 0;
+  return Math.min(2, Math.floor(p.chargeFrames / p.weapon.chargePerStage));
+}
+function updatePlayer(p, input, ctx) {
+  const events = ctx.events;
+  if (p.fainting) {
+    if (p.action && p.action.type === 'faint') {
+      p.action.timer--;
+      if (p.action.timer <= 0) { p.justFainted = true; p.action = null; }
+    }
+    p.kx *= 0.9; p.ky *= 0.9;
+    return;
+  }
+  // timers
+  if (p.iframeTimer > 0) p.iframeTimer--;
+  if (p.hurtTimer > 0) p.hurtTimer--;
+  if (p.justEvadeTimer > 0) p.justEvadeTimer--;
+  if (p.cooldown > 0) p.cooldown--;
+  if (p.comboWindow > 0) p.comboWindow--;
+  if (p.kx !== 0 || p.ky !== 0) { p.kx *= 0.86; p.ky *= 0.86; if (Math.abs(p.kx) < 0.02) p.kx = 0; if (Math.abs(p.ky) < 0.02) p.ky = 0; }
+
+  let mx = clamp(Number(input.mx) || 0, -1, 1);
+  let my = clamp(Number(input.my) || 0, -1, 1);
+  const mlen = Math.hypot(mx, my);
+  if (mlen > 1) { mx /= mlen; my /= mlen; }
+  p.moving = mlen > 0.08;
+
+  // --- action inputs (priority: dodge > heal/sharpen > attack) ---
+  const actType = p.action ? p.action.type : null;
+  if (input.dodgePressed && actType !== 'dodge') tryStartDodge(p, mx, my, events);
+
+  if (!p.action && !p.swing) {
+    if (input.healPressed && p.potions > 0 && p.hp < p.maxHp) {
+      p.potions--;
+      p.action = { type: 'heal', timer: HEAL_FRAMES, total: HEAL_FRAMES };
+      events.push({ type: 'healStart', x: p.x, y: p.y });
+    } else if (input.sharpenPressed && p.weaponType !== 'bow' && p.sharpness < 100) {
+      p.action = { type: 'sharpen', timer: SHARPEN_FRAMES, total: SHARPEN_FRAMES };
+      events.push({ type: 'sharpenStart', x: p.x, y: p.y });
+    }
+  }
+
+  // weapon attack start / charge
+  const w = p.weapon;
+  if (p.weaponType === 'great') {
+    if (input.attackPressed && !p.action && !p.swing) {
+      p.charging = true; p.chargeFrames = 0;
+    }
+    if (p.charging) {
+      if (input.attackHeld) {
+        p.chargeFrames++;
+        p.lockFacing = false;
+      } else {
+        // released -> swing
+        p.charging = false;
+        const st = chargeStage(p);
+        p.chargeFrames = 0;
+        startAttackSwing(p, st, events);
+      }
+    }
+  } else if (p.weaponType === 'dual') {
+    if (input.attackPressed && !p.action && !p.swing && p.cooldown <= 0) {
+      const stage = p.comboWindow > 0 ? p.comboIndex % 3 : 0;
+      p.comboIndex = stage + 1;
+      p.comboWindow = 34;
+      startAttackSwing(p, stage, events);
+      p.cooldown = w.cooldown;
+    }
+  } else if (p.weaponType === 'bow') {
+    // Soft lock-on: while holding attack, face the monster so kiting/backpedal shots work.
+    if (input.attackHeld && ctx.monster && ctx.monster.hp > 0 && ctx.monster.state !== 'dead') {
+      p.facing = Math.atan2(ctx.monster.y - p.y, ctx.monster.x - p.x);
+    }
+    if (input.attackHeld && !p.action && !p.swing && p.cooldown <= 0 && p.stamina >= 4) {
+      p.cooldown = w.cooldown;
+      p.stamina = Math.max(0, p.stamina - w.staminaCostPerSwing);
+      const ax = p.x + Math.cos(p.facing) * 24, ay = p.y + Math.sin(p.facing) * 24;
+      ctx.spawnArrow && ctx.spawnArrow({ x: ax, y: ay, angle: p.facing, vx: Math.cos(p.facing) * 10, vy: Math.sin(p.facing) * 10, life: 62, damage: w.damages[0], ownerX: p.x, ownerY: p.y });
+      events.push({ type: 'shoot', x: p.x, y: p.y, angle: p.facing });
+      p.action = { type: 'attack', timer: 4, total: 4 };
+    }
+  }
+
+  // facing follows movement unless locked by swing/charge-heavy actions
+  const bowAiming = p.weaponType === 'bow' && input.attackHeld && ctx.monster && ctx.monster.hp > 0;
+  const locked = (p.swing) || bowAiming || (p.action && (p.action.type === 'heal' || p.action.type === 'sharpen'));
+  if (!locked && p.moving && !(p.action && p.action.type === 'dodge')) {
+    p.facing = Math.atan2(my, mx);
+  }
+
+  // --- movement speed by state ---
+  let speedMul = w.speedMul;
+  // entry load: ponds / tall grass / lava slow movement (not knockback)
+  const pondF = ctx.obstacles ? speedFactorAt(ctx.obstacles, p.x, p.y, false) : 1;
+  speedMul *= pondF;
+  let moveX = mx, moveY = my;
+  if (p.charging) speedMul *= 0.38;
+  if (p.action) {
+    if (p.action.type === 'heal') speedMul *= 0.32;
+    else if (p.action.type === 'sharpen') { speedMul = 0; moveX = 0; moveY = 0; }
+    else if (p.action.type === 'attack') {
+      if (p.weaponType === 'great') speedMul *= 0.25;
+      else if (p.weaponType === 'dual' && swingActiveNow(p)) {
+        // lunge handled below
+      }
+    }
+  }
+  let vx = moveX * PLAYER_SPEED * speedMul;
+  let vy = moveY * PLAYER_SPEED * speedMul;
+  if (p.action && p.action.type === 'dodge') {
+    const t = p.action.timer / p.action.total; // 1 -> 0
+    const sp = (3.2 + 5.2 * t) * pondF;
+    vx = p.dodgeDirX * sp; vy = p.dodgeDirY * sp;
+  }
+  if (p.swing && p.weaponType === 'dual' && swingActiveNow(p)) {
+    vx += Math.cos(p.swing.angle) * 2.2; vy += Math.sin(p.swing.angle) * 2.2;
+  }
+  p.vx = vx + p.kx; p.vy = vy + p.ky;
+  p.x = clamp(p.x + p.vx, PLAYER_RADIUS + 4, WORLD_W - PLAYER_RADIUS - 4);
+  p.y = clamp(p.y + p.vy, PLAYER_RADIUS + 4, WORLD_H - PLAYER_RADIUS - 4);
+  if (ctx.obstacles) { // solid trees/rocks/pillars push the hunter out
+    resolveSolidCollisions(p, PLAYER_RADIUS * 0.9, ctx.obstacles);
+    p.x = clamp(p.x, PLAYER_RADIUS + 4, WORLD_W - PLAYER_RADIUS - 4);
+    p.y = clamp(p.y, PLAYER_RADIUS + 4, WORLD_H - PLAYER_RADIUS - 4);
+  }
+  if (p.moving || (p.action && p.action.type === 'dodge')) p.walkPhase += 0.18;
+
+  // stamina regen (not while charging/dodging)
+  const bowCooldown = p.weaponType === 'bow' && p.cooldown > 0;
+  if (!p.charging && !bowCooldown && !(p.action && p.action.type === 'dodge')) {
+    p.stamina = Math.min(p.maxStamina, p.stamina + 0.55);
+  }
+
+  // --- advance action / swing ---
+  if (p.swing) {
+    p.swing.timer--;
+    if (p.action && p.action.type === 'attack') p.action.timer = p.swing.timer;
+    if (p.swing.timer <= 0) { p.swing = null; if (p.action && p.action.type === 'attack') p.action = null; }
+  } else if (p.action) {
+    p.action.timer--;
+    if (p.action.type === 'heal' && p.action.timer <= 0) {
+      p.hp = Math.min(p.maxHp, p.hp + HEAL_AMOUNT);
+      events.push({ type: 'healed', amount: HEAL_AMOUNT, x: p.x, y: p.y });
+      p.action = null;
+    } else if (p.action.type === 'sharpen' && p.action.timer <= 0) {
+      p.sharpness = 100;
+      events.push({ type: 'sharpened', x: p.x, y: p.y });
+      p.action = null;
+    } else if (p.action.type === 'attack') {
+      if (p.action.timer <= 0) p.action = null;
+    } else if (p.action.type === 'dodge') {
+      if (p.action.timer <= 0) p.action = null;
+    } else if (p.action.timer <= 0) p.action = null;
+  }
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.hp) || !Number.isFinite(p.stamina)) {
+    p.x = WORLD_W / 2; p.y = WORLD_H / 2; p.hp = Math.max(1, p.hp || 1); p.stamina = 100;
+  }
+}
+
+// Returns {result:'hit'|'iframe'|'justEvade'|'fainted', damage}
+function damagePlayer(p, rawDamage, srcX, srcY, events, opts = {}) {
+  if (p.fainting || p.hp <= 0) return { result: 'fainted', damage: 0 };
+  if (dodgeInvincible(p)) {
+    // Just evade: survived an attack that would have connected during i-frames.
+    p.justEvadeTimer = 70; p.justEvadeCount++;
+    p.stamina = Math.min(p.maxStamina, p.stamina + 18);
+    events && events.push({ type: 'justEvade', x: p.x, y: p.y });
+    return { result: 'justEvade', damage: 0 };
+  }
+  if (p.iframeTimer > 0 || p.hurtTimer > 0) return { result: 'iframe', damage: 0 };
+  const factor = opts.defenseFactor ?? 1;
+  const dmg = Math.max(1, Math.round(rawDamage * factor));
+  p.hp = Math.max(0, p.hp - dmg);
+  p.hurtTimer = 34;
+  const a = Math.atan2(p.y - srcY, p.x - srcX);
+  const kb = opts.knockback ?? 4;
+  p.kx += Math.cos(a) * kb; p.ky += Math.sin(a) * kb;
+  if (p.action && (p.action.type === 'heal' || p.action.type === 'sharpen' || p.action.type === 'attack')) {
+    // getting hit interrupts drinking/sharpening (potion already consumed)
+    if (p.action.type !== 'attack') p.action = null;
+    if (p.action && p.action.type === 'attack') { p.swing = null; p.action = null; }
+  }
+  if (p.charging) { p.charging = false; p.chargeFrames = 0; }
+  events && events.push({ type: 'hurt', damage: dmg, x: p.x, y: p.y });
+  if (p.hp <= 0) {
+    p.fainting = true; p.faints++;
+    p.action = { type: 'faint', timer: 85, total: 85 };
+    p.swing = null; p.charging = false;
+    events && events.push({ type: 'faint', x: p.x, y: p.y });
+    return { result: 'fainted', damage: dmg };
+  }
+  return { result: 'hit', damage: dmg };
+}
+function playerDistTo(p, x, y) { return dist(p.x, p.y, x, y); }
+
+__exp.createPlayer = createPlayer;
+__exp.sharpnessTier = sharpnessTier;
+__exp.bowDistanceFactor = bowDistanceFactor;
+__exp.isInvincible = isInvincible;
+__exp.dodgeInvincible = dodgeInvincible;
+__exp.tryStartDodge = tryStartDodge;
+__exp.swingActiveNow = swingActiveNow;
+__exp.chargeStage = chargeStage;
+__exp.updatePlayer = updatePlayer;
+__exp.damagePlayer = damagePlayer;
+__exp.playerDistTo = playerDistTo;
+__exp.PLAYER_SPEED = PLAYER_SPEED;
+__exp.DODGE_FRAMES = DODGE_FRAMES;
+__exp.DODGE_IFRAMES = DODGE_IFRAMES;
+__exp.DODGE_STAMINA = DODGE_STAMINA;
+__exp.HEAL_FRAMES = HEAL_FRAMES;
+__exp.HEAL_AMOUNT = HEAL_AMOUNT;
+__exp.SHARPEN_FRAMES = SHARPEN_FRAMES;
+  });
+
+  __def('game/monster.js', function (__exp, __req) {
+// Large monster: AI state machine (idle/move -> telegraph -> active -> recovery),
+// anger, flinch, down, part break. Pure logic via ctx callbacks.
+const { MONSTERS, WORLD_W, WORLD_H, RANK_TIERS } = __req('game/constants.js');
+const { clamp, dist, angleDiff } = __req('game/rng.js');
+const { speedFactorAt, resolveSolidCollisions } = __req('game/obstacles.js');
+function createMonster(monsterId, opts = {}) {
+  const def = MONSTERS[monsterId];
+  if (!def) throw new Error('unknown monster ' + monsterId);
+  const rankTier = opts.rankTier || 'low';
+  const tier = RANK_TIERS[rankTier] || RANK_TIERS.low;
+  const challengeMode = !!opts.challengeMode;
+  const hp = Math.round(def.hp * tier.hpMul);
+  const headHp = Math.round(def.headHp * Math.sqrt(tier.hpMul));
+  const partHp = Math.round(def.partHp * Math.sqrt(tier.hpMul));
+  return {
+    defId: monsterId, def,
+    rankTier, challengeMode,
+    rankAtkMul: tier.atkMul, rankSpdMul: tier.spdMul, rankTeleMul: tier.teleMul,
+    x: WORLD_W / 2, y: WORLD_H / 2 - 120,
+    patrolX: WORLD_W / 2, patrolY: WORLD_H / 2 - 120,
+    vx: 0, vy: 0, facing: Math.PI / 2,
+    hp, maxHp: hp,
+    state: 'idle', timer: 0, // counts down per state
+    attackId: null, dirX: 0, dirY: 1,
+    fromX: 0, fromY: 0, toX: 0, toY: 0, leapT: 0,
+    angry: false, pendingAnger: false,
+    comboUsed: false,
+    searching: !!opts.searching,
+    fleeEnabled: opts.fleeEnabled !== false,
+    fleeTriggered: false,
+    fleeTimer: 0,
+    fleeTarget: null,
+    escaped: false,
+    flinchValue: 0, flinchThreshold: Math.round(130 * Math.sqrt(tier.hpMul)),
+    parts: {
+      head: { hp: headHp, max: headHp, broken: false },
+      part: { hp: partHp, max: partHp, broken: false, kind: def.partName },
+    },
+    brokenParts: [],
+    attackCooldowns: {},
+    activeHitDone: false, subSwing: 0, subTimer: 0,
+    walkPhase: 0, flashTimer: 0, deadTimer: 0,
+    spawnFlash: 0, rot: 0,
+    tiredTimer: 0,
+  };
+}
+function partPositions(m) {
+  const fx = Math.cos(m.facing), fy = Math.sin(m.facing);
+  const px = -fy, py = fx;
+  const head = { x: m.x + fx * m.def.bodyR * 0.95, y: m.y + fy * m.def.bodyR * 0.95 };
+  const tailLen = m.parts.part.broken ? m.def.bodyR * 0.55 : m.def.bodyR * (m.def.partName === 'tail' ? 1.85 : 1.45);
+  const tail = { x: m.x - fx * tailLen, y: m.y - fy * tailLen };
+  const wingL = { x: m.x + px * m.def.bodyR * 1.25 - fx * 6, y: m.y + py * m.def.bodyR * 1.25 - fy * 6 };
+  const wingR = { x: m.x - px * m.def.bodyR * 1.25 - fx * 6, y: m.y - py * m.def.bodyR * 1.25 - fy * 6 };
+  return { head, tail, wingL, wingR };
+}
+// Somersault active radius shrinks after tail break (SPEC quest3 gimmick).
+function somersaultRadius(m) {
+  return m.def.bodyR + (m.parts.part.broken ? 22 : 52);
+}
+function attackRangeOf(m, attackId) {
+  if (attackId === 'somersault') return somersaultRadius(m);
+  const A = ATTACK_DEFS[attackId];
+  return A ? A.radius : m.def.bodyR;
+}
+const ATTACK_DEFS = {
+  bite:        { telegraph: 36, active: 12, recovery: 52, damage: 18, radius: 56, speed: 6.5, cooldown: 50 },
+  charge:      { telegraph: 52, active: 42, recovery: 74, damage: 24, radius: 58, speed: 7.6, cooldown: 110, length: 430, width: 76 },
+  tailspin:    { telegraph: 42, active: 20, recovery: 55, damage: 17, radius: 96, speed: 0, cooldown: 80 },
+  pounce:      { telegraph: 48, active: 20, recovery: 72, damage: 25, radius: 118, speed: 0, cooldown: 100 },
+  poisonFan:   { telegraph: 48, active: 14, recovery: 62, damage: 13, radius: 30, speed: 5.2, cooldown: 105 },
+  triplePeck:  { telegraph: 40, active: 36, recovery: 58, damage: 14, radius: 60, speed: 5, cooldown: 85 },
+  flameBreath: { telegraph: 52, active: 30, recovery: 66, damage: 15, radius: 28, speed: 6.2, cooldown: 100, length: 360, width: 130 },
+  glide:       { telegraph: 55, active: 40, recovery: 68, damage: 25, radius: 60, speed: 8.2, cooldown: 105, length: 500, width: 86 },
+  somersault:  { telegraph: 48, active: 26, recovery: 64, damage: 21, radius: 100, speed: 5.2, cooldown: 95 },
+  clawCombo:   { telegraph: 38, active: 39, recovery: 55, damage: 13, radius: 62, speed: 3.4, cooldown: 70 },
+  roar:        { telegraph: 42, active: 10, recovery: 60, damage: 19, radius: 155, speed: 0, cooldown: 170 },
+  meteor:      { telegraph: 72, active: 26, recovery: 80, damage: 28, radius: 172, speed: 0, cooldown: 150 },
+};
+
+function angryMul(m) { return (m.angry ? 1.2 : 1) * (m.rankAtkMul || 1) * (m.challengeMode ? 1.5 : 1); }
+function spdMul(m) { return (m.angry ? 1.25 : 1) * (m.rankSpdMul || 1); }
+function teleMul(m) { return (m.rankTeleMul || 1) * (m.challengeMode ? 0.85 : 1); }
+
+function aimAt(m, x, y, amt = 1) {
+  const want = Math.atan2(y - m.y, x - m.x);
+  m.facing += angleDiff(want, m.facing) * amt;
+}
+
+function chooseAttack(m, player, rng) {
+  const d = dist(m.x, m.y, player.x, player.y);
+  const cands = [];
+  for (const id of m.def.attacks) {
+    const cd = m.attackCooldowns[id] || 0;
+    if (cd > 0) continue;
+    const A = ATTACK_DEFS[id];
+    let ok = false, w = 1;
+    switch (id) {
+      case 'bite': ok = d < 150; w = 3; break;
+      case 'tailspin': ok = d < 130; w = playerBehind(m, player) ? 4 : 1.4; break;
+      case 'charge': ok = d > 190 && d < 560; w = 3; break;
+      case 'pounce': ok = d > 110 && d < 420; w = 3; break;
+      case 'poisonFan': ok = d > 190 && d < 520; w = 3; break;
+      case 'triplePeck': ok = d < 180; w = 3; break;
+      case 'flameBreath': ok = d > 170 && d < 500; w = 3; break;
+      case 'glide': ok = d > 200 && d < 580; w = 3; break;
+      case 'somersault': ok = d > 105 && d < 380; w = 3; break;
+      case 'clawCombo': ok = d < 160; w = 3; break;
+      case 'roar': ok = d < 185; w = 1.6; break;
+      case 'meteor': ok = d > 160 && d < 560; w = 3; break;
+    }
+    const playerHealing = player && player.action && player.action.type === 'heal';
+    if (playerHealing && ['charge', 'pounce', 'glide', 'meteor', 'poisonFan', 'flameBreath'].includes(id)) w *= 2.5;
+    if (ok) { for (let i = 0; i < w * 2; i++) cands.push(id); }
+  }
+  if (!cands.length) return null;
+  return rng ? rng.choice(cands) : cands[0];
+}
+function playerBehind(m, player) {
+  const fx = Math.cos(m.facing), fy = Math.sin(m.facing);
+  return (player.x - m.x) * fx + (player.y - m.y) * fy < 0;
+}
+
+function startTelegraph(m, id, player, ctx) {
+  const A = ATTACK_DEFS[id];
+  m.attackId = id;
+  m.state = 'telegraph';
+  m.timer = Math.max(16, Math.round((A.telegraph * teleMul(m)) / spdMul(m)));
+  m.activeHitDone = false; m.subSwing = 0; m.subTimer = 0;
+  m.dirX = Math.cos(m.facing); m.dirY = Math.sin(m.facing);
+  m.fromX = m.x; m.fromY = m.y;
+  if (id === 'pounce' || id === 'meteor') {
+    m.toX = clamp(player.x, 70, WORLD_W - 70);
+    m.toY = clamp(player.y, 70, WORLD_H - 70);
+  }
+  ctx.events.push({ type: 'telegraph', attackId: id, x: m.x, y: m.y });
+}
+function startActive(m, ctx) {
+  const A = ATTACK_DEFS[m.attackId];
+  m.state = 'active';
+  m.timer = A.active;
+  m.activeHitDone = false; m.subSwing = 0; m.subTimer = 0;
+  m.leapT = 0;
+  ctx.events.push({ type: 'attackActive', attackId: m.attackId, x: m.x, y: m.y });
+  if (m.attackId === 'poisonFan') {
+    for (const off of [-0.32, 0, 0.32]) {
+      const a = m.facing + off;
+      ctx.spawnProjectile({ x: m.x + Math.cos(a) * 50, y: m.y + Math.sin(a) * 50, vx: Math.cos(a) * A.speed, vy: Math.sin(a) * A.speed, r: 13, damage: A.damage * angryMul(m), kind: 'poison', life: 78 });
+    }
+  }
+  if (m.attackId === 'roar') {
+    ctx.events.push({ type: 'roar', attackId: 'roar', x: m.x, y: m.y });
+    ctx.shake && ctx.shake(6);
+  }
+}
+function startRecovery(m, ctx) {
+  const A = ATTACK_DEFS[m.attackId];
+  m.state = 'recovery';
+  m.timer = Math.round(A.recovery / spdMul(m));
+  m.attackCooldowns[m.attackId] = A.cooldown;
+  const id = m.attackId;
+  ctx.events.push({ type: 'recovery', attackId: id, x: m.x, y: m.y });
+}
+
+// Telegraph zone for renderer + AI. Returns null outside telegraph/active threat.
+function getTelegraphInfo(m) {
+  if (!m.attackId || (m.state !== 'telegraph' && m.state !== 'active')) return null;
+  const A = ATTACK_DEFS[m.attackId];
+  const pos = partPositions(m);
+  const teleTotal = Math.max(16, Math.round((A.telegraph * teleMul(m)) / spdMul(m)));
+  const progress = m.state === 'telegraph' ? 1 - m.timer / Math.max(1, teleTotal) : 1;
+  switch (m.attackId) {
+    case 'bite': case 'triplePeck': case 'clawCombo':
+      return { kind: 'circle', x: pos.head.x, y: pos.head.y, r: A.radius, progress, attackId: m.attackId, state: m.state };
+    case 'tailspin': case 'somersault':
+      return { kind: 'circle', x: m.x, y: m.y, r: m.attackId === 'somersault' ? somersaultRadius(m) + 26 : A.radius, progress, attackId: m.attackId, state: m.state };
+    case 'roar':
+      return { kind: 'circle', x: m.x, y: m.y, r: A.radius, progress, attackId: m.attackId, state: m.state };
+    case 'pounce':
+      return { kind: 'circle', x: m.toX, y: m.toY, r: A.radius, progress, attackId: m.attackId, state: m.state };
+    case 'meteor':
+      return { kind: 'circle', x: m.toX, y: m.toY, r: A.radius, progress, attackId: m.attackId, state: m.state };
+    case 'poisonFan':
+      return { kind: 'line', x: m.x, y: m.y, dirX: Math.cos(m.facing), dirY: Math.sin(m.facing), length: 380, width: 190, progress, attackId: m.attackId, state: m.state };
+    case 'charge': case 'glide': case 'flameBreath': {
+      const src = (m.attackId === 'charge' || m.attackId === 'glide') && m.state === 'active' ? { x: m.x, y: m.y } : { x: m.x, y: m.y };
+      return { kind: 'line', x: m.x, y: m.y, dirX: m.dirX, dirY: m.dirY, length: A.length, width: A.width, progress, attackId: m.attackId, state: m.state, srcX: src.x, srcY: src.y };
+    }
+    default: return null;
+  }
+}
+function pointInTelegraph(info, x, y, inflate = 0) {
+  if (!info) return false;
+  if (info.kind === 'circle') return dist(x, y, info.x, info.y) <= info.r + inflate;
+  // line: project onto dir
+  const dx = x - info.x, dy = y - info.y;
+  const along = dx * info.dirX + dy * info.dirY;
+  const side = Math.abs(dx * -info.dirY + dy * info.dirX);
+  return along >= -20 && along <= info.length + inflate && side <= info.width / 2 + inflate;
+}
+function updateMonster(m, ctx) {
+  const player = ctx.player;
+  const rng = ctx.rng;
+  if (m.flashTimer > 0) m.flashTimer--;
+  if (m.spawnFlash > 0) m.spawnFlash--;
+  for (const k of Object.keys(m.attackCooldowns)) if (m.attackCooldowns[k] > 0) m.attackCooldowns[k]--;
+
+  if (m.state === 'dead' || m.escaped) {
+    if (m.deadTimer > 0) m.deadTimer--;
+    return;
+  }
+  if (m.searching) {
+    m.state = 'move';
+    const t = (m.walkPhase || 0) * 0.25;
+    const tx = (m.patrolX || WORLD_W / 2) + Math.cos(t) * 110;
+    const ty = (m.patrolY || WORLD_H / 2 - 140) + Math.sin(t * 0.7) * 70;
+    aimAt(m, tx, ty, 0.06);
+    const sp = m.def.speed * 0.55;
+    m.x += Math.cos(m.facing) * sp; m.y += Math.sin(m.facing) * sp;
+    m.walkPhase += 0.09;
+    if (ctx.obstacles) resolveSolidCollisions(m, m.def.bodyR * 0.72, ctx.obstacles);
+    m.x = clamp(m.x, m.def.bodyR + 6, WORLD_W - m.def.bodyR - 6);
+    m.y = clamp(m.y, m.def.bodyR + 6, WORLD_H - m.def.bodyR - 6);
+    return;
+  }
+  // pending anger triggers when back to idle-ish states
+  if (m.pendingAnger && (m.state === 'idle' || m.state === 'move' || m.state === 'recovery')) {
+    m.pendingAnger = false; m.angry = true;
+    m.state = 'roar-anger'; m.timer = 52; m.attackId = null;
+    ctx.events.push({ type: 'enrage', x: m.x, y: m.y });
+    ctx.shake && ctx.shake(7);
+    return;
+  }
+
+  const distToPlayer = dist(m.x, m.y, player.x, player.y);
+  // entry load in ponds/lava slows grounded monster movement
+  const groundF = ctx.obstacles ? speedFactorAt(ctx.obstacles, m.x, m.y, true) : 1;
+
+  switch (m.state) {
+    case 'roar-anger': {
+      m.timer--;
+      if (m.timer <= 0) { m.state = 'idle'; m.timer = 0; }
+      break;
+    }
+    case 'flinch': {
+      m.timer--;
+      m.tiredTimer = Math.max(0, m.timer);
+      if (m.timer <= 0) { m.state = 'idle'; m.attackId = null; }
+      break;
+    }
+    case 'down': {
+      m.timer--;
+      m.tiredTimer = Math.max(0, m.timer);
+      if (m.timer <= 0) { m.state = 'idle'; m.attackId = null; }
+      break;
+    }
+    case 'fleeing': {
+      if (!m.fleeTarget) {
+        const corners = [[80, 80], [WORLD_W - 80, 80], [80, WORLD_H - 80], [WORLD_W - 80, WORLD_H - 80]];
+        corners.sort((a, b) => dist(b[0], b[1], player.x, player.y) - dist(a[0], a[1], player.x, player.y));
+        m.fleeTarget = { x: corners[0][0], y: corners[0][1] };
+      }
+      const dFlee = dist(m.x, m.y, m.fleeTarget.x, m.fleeTarget.y);
+      if (dFlee > 45) {
+        aimAt(m, m.fleeTarget.x, m.fleeTarget.y, 0.14);
+        const sp = m.def.speed * 0.85 * (m.rankSpdMul || 1) * groundF;
+        m.x += Math.cos(m.facing) * sp; m.y += Math.sin(m.facing) * sp;
+        m.walkPhase += 0.22;
+      } else {
+        aimAt(m, player.x, player.y, 0.06);
+      }
+      m.fleeTimer--;
+      if (m.fleeTimer <= 0) {
+        m.escaped = true;
+        ctx.events.push({ type: 'monsterEscaped', x: m.x, y: m.y });
+      }
+      break;
+    }
+    case 'idle': case 'move': {
+      m.comboUsed = false;
+      if (m.fleeEnabled && !m.fleeTriggered && m.hp > 0 && m.hp <= m.maxHp * 0.22 && (m.rankTier !== 'low' || m.challengeMode || (rng && rng.next() < 0.45))) {
+        m.fleeTriggered = true;
+        m.state = 'fleeing';
+        m.fleeTimer = 1800; // 30 seconds to stop the fleeing monster
+        m.fleeTarget = null;
+        ctx.events.push({ type: 'monsterFlee', x: m.x, y: m.y });
+        break;
+      }
+      // face & approach player until in attack range
+      aimAt(m, player.x, player.y, 0.08);
+      const stopD = (m.def.attacks.includes('bite') || m.def.attacks.includes('clawCombo')) ? 95 : 150;
+      if (distToPlayer > stopD) {
+        m.state = 'move';
+        const sp = m.def.speed * spdMul(m) * groundF;
+        m.x += Math.cos(m.facing) * sp; m.y += Math.sin(m.facing) * sp;
+        m.walkPhase += 0.14;
+      } else m.state = 'idle';
+      const aid = chooseAttack(m, player, rng);
+      if (aid && distToPlayer < 620) startTelegraph(m, aid, player, ctx);
+      break;
+    }
+    case 'telegraph': {
+      const id = m.attackId, A = ATTACK_DEFS[id];
+      const total = Math.max(16, Math.round((A.telegraph * teleMul(m)) / spdMul(m)));
+      const elapsed = total - Math.max(0, m.timer);
+      const frac = elapsed / Math.max(1, total);
+      // tracking attacks keep aiming early, then lock
+      if (['charge', 'glide', 'flameBreath', 'poisonFan', 'bite', 'triplePeck', 'clawCombo'].includes(id) && frac < 0.62) {
+        aimAt(m, player.x, player.y, id.startsWith('charge') || id === 'glide' ? 0.055 : 0.14);
+      }
+      if (['charge', 'glide', 'flameBreath', 'poisonFan'].includes(id) && frac >= 0.4) {
+        m.dirX = Math.cos(m.facing); m.dirY = Math.sin(m.facing);
+      }
+      if (id === 'pounce' || id === 'meteor') {
+        // target locks near end of telegraph (small homing relief early)
+        if (frac < 0.35) { m.toX = clamp(player.x, 70, WORLD_W - 70); m.toY = clamp(player.y, 70, WORLD_H - 70); }
+      }
+      if (id === 'tailspin' || id === 'somersault') {
+        // slight facing adjust / crouch in place
+        aimAt(m, player.x, player.y, 0.04);
+        m.dirX = Math.cos(m.facing); m.dirY = Math.sin(m.facing);
+      }
+      m.timer--;
+      if (m.timer <= 0) {
+        if (['charge', 'glide', 'flameBreath', 'poisonFan'].includes(id)) {
+          m.dirX = Math.cos(m.facing); m.dirY = Math.sin(m.facing);
+        }
+        startActive(m, ctx);
+      }
+      break;
+    }
+    case 'active': {
+      const id = m.attackId, A = ATTACK_DEFS[id];
+      const pos = partPositions(m);
+      const dmg = A.damage * angryMul(m);
+      const tryHit = (hx, hy, r) => {
+        if (m.activeHitDone) return;
+        if (dist(player.x, player.y, hx, hy) < r + 17) {
+          const res = ctx.damagePlayer(dmg, hx, hy, { knockback: 5 });
+          if (res && res.result !== 'iframe') m.activeHitDone = true;
+          else if (res && res.result === 'justEvade') m.activeHitDone = true;
+        }
+      };
+      switch (id) {
+        case 'bite': {
+          m.x += m.dirX * A.speed * 0.55 * groundF; m.y += m.dirY * A.speed * 0.55 * groundF;
+          tryHit(pos.head.x + m.dirX * 18, pos.head.y + m.dirY * 18, A.radius * 0.72);
+          break;
+        }
+        case 'charge': case 'glide': {
+          const cf = id === 'glide' ? 1 : groundF; // gliding flies over ponds
+          m.x += m.dirX * A.speed * cf; m.y += m.dirY * A.speed * cf;
+          m.walkPhase += 0.4;
+          m.facing = Math.atan2(m.dirY, m.dirX);
+          tryHit(m.x, m.y, A.radius);
+          break;
+        }
+        case 'tailspin': {
+          m.rot += 0.55;
+          tryHit(m.x, m.y, A.radius);
+          ctx.addEffect && ctx.addEffect({ kind: 'spin', x: m.x, y: m.y, r: A.radius, t: 4, max: 4, angle: m.rot });
+          break;
+        }
+        case 'somersault': {
+          m.x += m.dirX * A.speed * groundF; m.y += m.dirY * A.speed * groundF;
+          m.rot += 0.6;
+          tryHit(m.x, m.y, somersaultRadius(m));
+          break;
+        }
+        case 'pounce': case 'meteor': {
+          const totalA = A.active;
+          m.leapT = Math.min(1, m.leapT + 1 / Math.max(1, totalA));
+          const e = m.leapT;
+          m.x = m.fromX + (m.toX - m.fromX) * e;
+          m.y = m.fromY + (m.toY - m.fromY) * e;
+          if (m.leapT >= 1 && !m.activeHitDone) {
+            tryHit(m.toX, m.toY, A.radius);
+            ctx.addEffect && ctx.addEffect({ kind: 'impact', x: m.toX, y: m.toY, r: A.radius, t: 16, max: 16 });
+            ctx.shake && ctx.shake(id === 'meteor' ? 9 : 6);
+            ctx.events.push({ type: 'monsterLand', attackId: id, x: m.toX, y: m.toY });
+            if (id === 'meteor') ctx.spawnShockwave && ctx.spawnShockwave({ x: m.toX, y: m.toY, r: 44, maxR: A.radius + 120, damage: 18 * angryMul(m) });
+          }
+          break;
+        }
+        case 'poisonFan': break; // projectiles already spawned
+        case 'flameBreath': {
+          m.subTimer--;
+          if (m.subTimer <= 0 && m.timer > 0) {
+            m.subTimer = 7; m.subSwing++;
+            const off = (m.subSwing % 2 === 0 ? -1 : 1) * (m.subSwing === 1 ? 0 : 0.16);
+            const a = m.facing + off;
+            ctx.spawnProjectile({ x: m.x + Math.cos(a) * 52, y: m.y + Math.sin(a) * 52, vx: Math.cos(a) * A.speed, vy: Math.sin(a) * A.speed, r: 16, damage: dmg, kind: 'flame', life: 52 });
+          }
+          m.facing = Math.atan2(m.dirY, m.dirX);
+          break;
+        }
+        case 'triplePeck': {
+          m.subTimer--;
+          if (m.subTimer <= 0) {
+            m.subTimer = 12; m.subSwing++;
+            m.activeHitDone = false;
+            m.x += m.dirX * 3.2; m.y += m.dirY * 3.2;
+            tryHit(pos.head.x + m.dirX * 16, pos.head.y + m.dirY * 16, A.radius * 0.7);
+          }
+          break;
+        }
+        case 'clawCombo': {
+          m.subTimer--;
+          if (m.subTimer <= 0) {
+            m.subTimer = 13; m.subSwing++;
+            m.activeHitDone = false;
+            m.x += m.dirX * 2.4; m.y += m.dirY * 2.4;
+            const side = m.subSwing % 2 === 0 ? 1 : -1;
+            const px = -m.dirY * side * 22, py = m.dirX * side * 22;
+            tryHit(pos.head.x + px, pos.head.y + py, A.radius * 0.72);
+          }
+          break;
+        }
+        case 'roar': {
+          if (m.timer >= A.active - 2 && !m.activeHitDone) tryHit(m.x, m.y, A.radius);
+          break;
+        }
+      }
+      m.timer--;
+      if (m.timer <= 0) startRecovery(m, ctx);
+      break;
+    }
+    case 'recovery': {
+      m.timer--;
+      if (m.timer === 1 && !m.comboUsed && (m.angry || m.rankTier !== 'low' || m.challengeMode)) {
+        const rate = m.rankTier === 'g' ? 0.55 : m.rankTier === 'high' ? 0.4 : 0.25;
+        if (rng && rng.next() < rate) {
+          const nextId = chooseAttack(m, player, rng);
+          if (nextId) {
+            m.comboUsed = true;
+            aimAt(m, player.x, player.y, 0.65);
+            startTelegraph(m, nextId, player, ctx);
+            break;
+          }
+        }
+      }
+      if (m.timer <= 0) {
+        if (m.fleeTriggered && m.fleeTimer > 0 && !m.escaped) { m.state = 'fleeing'; m.attackId = null; }
+        else { m.state = 'idle'; m.attackId = null; }
+      }
+      break;
+    }
+    default: { m.state = 'idle'; break; }
+  }
+  // grounded monsters are pushed out of solid trees/rocks (leaps/glides fly over)
+  const airborne = (m.attackId === 'pounce' || m.attackId === 'meteor' || m.attackId === 'glide') && m.state === 'active';
+  if (ctx.obstacles && !airborne && m.state !== 'dead') resolveSolidCollisions(m, m.def.bodyR * 0.72, ctx.obstacles);
+  m.x = clamp(m.x, m.def.bodyR + 6, WORLD_W - m.def.bodyR - 6);
+  m.y = clamp(m.y, m.def.bodyR + 6, WORLD_H - m.def.bodyR - 6);
+  if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) { m.x = WORLD_W / 2; m.y = WORLD_H / 2; }
+}
+function applyDamageToMonster(m, rawDamage, hitX, hitY, opts = {}, events) {
+  if (m.state === 'dead' || m.hp <= 0) return { damage: 0, part: 'body', killed: true };
+  const pos = partPositions(m);
+  let part = 'body', mult = 1;
+  const dHead = dist(hitX, hitY, pos.head.x, pos.head.y);
+  const partPoint = m.def.partName === 'tail' ? pos.tail : (opts.hitSide && pos.wingR && dist(hitX, hitY, pos.wingR.x, pos.wingR.y) < dist(hitX, hitY, pos.wingL.x, pos.wingL.y) ? pos.wingR : pos.wingL);
+  const dPart = dist(hitX, hitY, partPoint.x, partPoint.y);
+  if (dHead <= m.def.headR + 20) { part = 'head'; mult = 1.3; }
+  else if (dPart <= m.def.partR + 22) { part = m.def.partName; mult = 1.15; }
+
+  const damage = Math.max(1, Math.round(rawDamage * mult));
+  m.hp = Math.max(0, m.hp - damage);
+  m.flashTimer = 8;
+
+  let broke = false, flinched = false, downed = false, enraged = false;
+  // part damage
+  const partObj = part === 'head' ? m.parts.head : part === m.def.partName ? m.parts.part : null;
+  if (partObj && !partObj.broken) {
+    partObj.hp -= damage;
+    if (partObj.hp <= 0) {
+      partObj.broken = true; broke = true;
+      if (!m.brokenParts.includes(part === 'head' ? 'head' : m.def.partName)) m.brokenParts.push(part === 'head' ? 'head' : m.def.partName);
+      events && events.push({ type: 'partBreak', part: part === 'head' ? 'head' : m.def.partName, x: hitX, y: hitY });
+    }
+  }
+  // flinch accumulation
+  m.flinchValue += (opts.flinch || 10) * (part === 'head' ? 1.2 : 1);
+  const wasAngry = m.angry;
+  const crossedAnger = !m.angry && !m.pendingAnger && m.hp > 0 && m.hp <= m.maxHp * 0.4;
+  if (crossedAnger) { m.pendingAnger = true; enraged = true; }
+
+  if (m.hp <= 0) {
+    m.state = 'dead'; m.deadTimer = 100; m.attackId = null;
+    events && events.push({ type: 'monsterDead', x: m.x, y: m.y });
+    return { damage, part, broken: broke, flinched, downed, killed: true, enraged };
+  }
+  if (broke) {
+    m.state = 'down'; m.timer = 185; m.attackId = m.attackId; // keep for recovery cooldown bookkeeping minimal
+    downed = true;
+    events && events.push({ type: 'monsterDown', x: m.x, y: m.y });
+    // after down, if crossed anger it will roar when down ends via pendingAnger check on idle/recovery;
+    // add explicit: when down expires we go idle then pending triggers.
+    m.flinchValue = 0;
+  } else if (m.flinchValue >= m.flinchThreshold && m.state !== 'down') {
+    m.flinchValue = 0; flinched = true;
+    // interrupt most states; roar-anger/dead immune
+    if (m.state !== 'roar-anger') {
+      if (m.attackId && ATTACK_DEFS[m.attackId]) m.attackCooldowns[m.attackId] = Math.max(m.attackCooldowns[m.attackId] || 0, 25);
+      m.state = 'flinch'; m.timer = 34; m.attackId = null;
+      events && events.push({ type: 'monsterFlinch', x: m.x, y: m.y });
+    }
+  }
+  // trigger anger immediately if not downed
+  if (m.pendingAnger && m.state !== 'down' && m.state !== 'dead' && !broke) {
+    m.pendingAnger = false; m.angry = true;
+    m.state = 'roar-anger'; m.timer = 52; m.attackId = null;
+    events && events.push({ type: 'enrage', x: m.x, y: m.y });
+  }
+  return { damage, part, broken: broke, flinched, downed, killed: false, enraged: wasAngry ? false : enraged };
+}
+
+__exp.createMonster = createMonster;
+__exp.partPositions = partPositions;
+__exp.somersaultRadius = somersaultRadius;
+__exp.attackRangeOf = attackRangeOf;
+__exp.getTelegraphInfo = getTelegraphInfo;
+__exp.pointInTelegraph = pointInTelegraph;
+__exp.updateMonster = updateMonster;
+__exp.applyDamageToMonster = applyDamageToMonster;
+__exp.ATTACK_DEFS = ATTACK_DEFS;
+  });
+
+  __def('game/ai.js', function (__exp, __req) {
+// Autonomous AI hunter. Pure function of game state + small memory on game.aiMemory.
+const { dist, clamp } = __req('game/rng.js');
+const { getTelegraphInfo, pointInTelegraph, partPositions } = __req('game/monster.js');
+const { bowDistanceFactor } = __req('game/player.js');
+
+function emptyInput() {
+  return { mx: 0, my: 0, attackHeld: false, attackPressed: false, dodgePressed: false, healPressed: false, sharpenPressed: false };
+}
+function getAIInput(game) {
+  const inp = emptyInput();
+  const p = game.player, m = game.monster;
+  if (!p || !m || game.state !== 'HUNT' || m.state === 'dead' || p.fainting) return inp;
+  const mem = game.aiMemory || (game.aiMemory = {});
+  if (mem.strafeDir === undefined) mem.strafeDir = 1;
+  if (mem.strafeTimer === undefined) mem.strafeTimer = 0;
+  mem.strafeTimer--;
+  if (mem.strafeTimer <= 0) { mem.strafeTimer = 80 + Math.floor(((game.frame * 7919) % 70)); mem.strafeDir *= -1; }
+  if (mem.healCooldown === undefined) mem.healCooldown = 0;
+  if (mem.healCooldown > 0) mem.healCooldown--;
+  if (mem.dodgeCooldown === undefined) mem.dodgeCooldown = 0;
+  if (mem.dodgeCooldown > 0) mem.dodgeCooldown--;
+  if (mem.sharpenCooldown === undefined) mem.sharpenCooldown = 0;
+  if (mem.sharpenCooldown > 0) mem.sharpenCooldown--;
+
+  const d = dist(p.x, p.y, m.x, m.y);
+  const awayX = (p.x - m.x) / (d || 1), awayY = (p.y - m.y) / (d || 1);
+  const toMX = (m.x - p.x) / (d || 1), toMY = (m.y - p.y) / (d || 1);
+  const perpX = -toMY * mem.strafeDir, perpY = toMX * mem.strafeDir;
+  const info = getTelegraphInfo(m);
+
+  const setMove = (x, y) => {
+    const l = Math.hypot(x, y);
+    if (l > 0.001) { inp.mx = x / l; inp.my = y / l; }
+  };
+  const tryDodge = (x, y) => {
+    if (mem.dodgeCooldown <= 0 && !(p.action && p.action.type === 'dodge')) {
+      setMove(x, y);
+      inp.dodgePressed = true;
+      mem.dodgeCooldown = 26;
+    } else setMove(x, y);
+  };
+
+  // 1) Enemy projectile warning -> sidestep/dodge
+  let dangerProj = null, dangerD = 1e9;
+  for (const pr of game.enemyProjectiles || []) {
+    const pd = dist(p.x, p.y, pr.x, pr.y);
+    const sp = Math.hypot(pr.vx, pr.vy) || 1;
+    const toward = ((p.x - pr.x) * pr.vx + (p.y - pr.y) * pr.vy) / sp; // closing distance along velocity
+    if (pd < 110 && toward > -10) { if (pd < dangerD) { dangerD = pd; dangerProj = pr; } }
+  }
+  // poison pools: never stand in them
+  let inPool = false, poolEx = 0, poolEy = 0;
+  for (const pool of game.pools || []) {
+    if (dist(p.x, p.y, pool.x, pool.y) < pool.r + 10) { inPool = true; poolEx = (p.x - pool.x) / (dist(p.x, p.y, pool.x, pool.y) || 1); poolEy = (p.y - pool.y) / (dist(p.x, p.y, pool.x, pool.y) || 1); }
+  }
+
+  // 2) Telegraph escape has top priority (except drinking mid-safe etc.)
+  if (info && pointInTelegraph(info, p.x, p.y, info.kind === 'line' ? 26 : 14)) {
+    let ex, ey;
+    if (info.kind === 'circle') {
+      ex = (p.x - info.x) / (dist(p.x, p.y, info.x, info.y) || 1);
+      ey = (p.y - info.y) / (dist(p.x, p.y, info.x, info.y) || 1);
+      if (Math.hypot(ex, ey) < 0.01) { ex = perpX; ey = perpY; }
+      // for front circles, diagonal-out is better than straight back when close to center line
+      if (info.attackId === 'bite' || info.attackId === 'clawCombo' || info.attackId === 'triplePeck') {
+        const sx = -info.dirY; // not stored for circle; use monster facing perp via away
+        void sx;
+      }
+    } else {
+      // line: pick nearer side
+      const dx = p.x - info.x, dy = p.y - info.y;
+      const side = dx * -info.dirY + dy * info.dirX;
+      const s = side >= 0 ? 1 : -1;
+      ex = -info.dirY * s * 1.4 + info.dirX * 0.25;
+      ey = info.dirX * s * 1.4 + info.dirY * 0.25;
+      // if very close to monster and line starts there, also back off
+      if (dist(p.x, p.y, info.x, info.y) < 110) { ex += awayX * 0.8; ey += awayY * 0.8; }
+    }
+    const imminent = info.state === 'active' || info.progress > 0.55;
+    if (imminent && info.state === 'telegraph') tryDodge(ex, ey);
+    else if (info.state === 'active') tryDodge(ex, ey);
+    else setMove(ex, ey);
+    if (inPool) setMove(poolEx, poolEy);
+    return inp;
+  }
+
+  // 3) Heal / sharpen when safe-ish
+  const monsterBusySafe = m.state === 'down' || m.state === 'flinch' || m.state === 'recovery' || m.state === 'fleeing';
+  if (p.hp <= p.maxHp * 0.5 && p.potions > 0 && mem.healCooldown <= 0 && !(p.action && p.action.type === 'heal')) {
+    if (d > 230 || monsterBusySafe || (info && !pointInTelegraph(info, p.x, p.y, 60))) {
+      setMove(awayX * (d < 240 ? 1 : 0.3), awayY * (d < 240 ? 1 : 0.3));
+      inp.healPressed = true;
+      mem.healCooldown = 70;
+      return inp;
+    }
+    setMove(awayX, awayY);
+    return inp;
+  }
+  if (p.weaponType !== 'bow' && p.sharpness < 28 && mem.sharpenCooldown <= 0 && !(p.action && p.action.type === 'sharpen')) {
+    if (monsterBusySafe || d > 280) {
+      inp.sharpenPressed = true;
+      mem.sharpenCooldown = 120;
+      setMove(perpX * 0.3, perpY * 0.3);
+      return inp;
+    }
+  }
+
+  // 4) Projectile sidestep (no dodge unless very close)
+  if (dangerProj && dangerD < 95) {
+    const sp = Math.hypot(dangerProj.vx, dangerProj.vy) || 1;
+    const px = -dangerProj.vy / sp * mem.strafeDir, py = dangerProj.vx / sp * mem.strafeDir;
+    if (dangerD < 55) tryDodge(px, py); else setMove(px, py);
+    return inp;
+  }
+  if (inPool) { setMove(poolEx, poolEy); return inp; }
+
+  const parts = partPositions(m);
+  const targetPart = parts.head; // aim head (weak point), approach body flank via monster center
+
+  // 5) Punish opening: recovery / down / flinch
+  if (monsterBusySafe) {
+    if (p.weaponType === 'bow') {
+      // hold optimal distance; bow soft lock-on handles facing while attacking
+      if (d < 185) setMove(-toMX * 1.1 + perpX * 0.4, -toMY * 1.1 + perpY * 0.4);
+      else if (d > 340) setMove(toMX, toMY);
+      else setMove(toMX * 0.3 + perpX * 0.7, toMY * 0.3 + perpY * 0.7);
+      if (d <= 380) inp.attackHeld = true;
+      return inp;
+    }
+    // melee: close to flank of monster (not dead front)
+    const flankX = m.x - toMX * 10 + (-toMY) * mem.strafeDir * (m.def.bodyR + 34);
+    const flankY = m.y - toMY * 10 + (toMX) * mem.strafeDir * (m.def.bodyR + 34);
+    const fd = dist(p.x, p.y, flankX, flankY);
+    if (fd > 26) setMove(flankX - p.x, flankY - p.y);
+    else setMove(m.x - p.x, m.y - p.y); // face monster
+    const hitD = dist(p.x, p.y, m.x, m.y);
+    if (p.weaponType === 'great') {
+      if (hitD < 130) {
+        if (!p.swing && !p.charging) { inp.attackPressed = true; inp.attackHeld = true; mem.chargeStart = game.frame; }
+        else if (p.charging) {
+          const held = game.frame - (mem.chargeStart ?? game.frame);
+          if (held >= 36 || m.state === 'flinch') { inp.attackHeld = false; } // release (stage1 charged)
+          else inp.attackHeld = true;
+        }
+      } else if (p.charging) {
+        inp.attackHeld = false; // release rather than hold forever wandering
+      }
+    } else {
+      // dual
+      if (hitD < 105) { inp.attackPressed = true; inp.attackHeld = true; }
+    }
+    return inp;
+  }
+
+  // 6) Neutral: keep spacing, approach when monster idle/move, telegraph-aware positioning
+  if (info) {
+    // outside zone: position at punish-ready flank but outside telegraph
+    if (p.weaponType === 'bow') {
+      if (d < 190) setMove(-toMX, -toMY);
+      else if (d > 320) setMove(toMX, toMY);
+      else setMove(perpX, perpY);
+    } else {
+      // stay ~130-170 away, strafe
+      if (d > 175) setMove(toMX, toMY);
+      else if (d < 105) setMove(awayX * 0.7 + perpX * 0.7, awayY * 0.7 + perpY * 0.7);
+      else setMove(perpX, perpY);
+    }
+    return inp;
+  }
+
+  // monster idle/move/roar-anger
+  if (m.state === 'roar-anger') { setMove(awayX, awayY); return inp; }
+  if (p.weaponType === 'bow') {
+    const f = bowDistanceFactor(d);
+    if (d < 185) { setMove(-toMX * 1.2 + perpX * 0.5, -toMY * 1.2 + perpY * 0.5); inp.attackHeld = true; }
+    else if (d > 340) setMove(toMX, toMY);
+    else { setMove(toMX * 0.35 + perpX * 0.65, toMY * 0.35 + perpY * 0.65); inp.attackHeld = true; }
+    void f;
+    return inp;
+  }
+  // melee neutral
+  if (d > 112) setMove(toMX, toMY);
+  else {
+    setMove(toMX * 0.35 + perpX * 0.9, toMY * 0.35 + perpY * 0.9);
+    // opportunistic hits while monster merely walking (it will telegraph soon; AI dodges then)
+    if (d < 100 && m.state === 'idle') {
+      if (p.weaponType === 'dual') { inp.attackPressed = true; inp.attackHeld = true; }
+      else if (p.weaponType === 'great' && !p.swing && !p.charging) { inp.attackPressed = true; inp.attackHeld = true; mem.chargeStart = game.frame; }
+      else if (p.charging) {
+        const held = game.frame - (mem.chargeStart ?? game.frame);
+        inp.attackHeld = held < 20;
+      }
+    } else if (p.charging) {
+      const held = game.frame - (mem.chargeStart ?? game.frame);
+      inp.attackHeld = held < 20;
+    }
+  }
+  void targetPart;
+  return inp;
+}
+
+__exp.getAIInput = getAIInput;
+  });
+
+  __def('game/game.js', function (__exp, __req) {
+// Game state machine + quest loop orchestration. Pure logic.
+const { QUESTS, MONSTERS, WORLD_W, WORLD_H, QUEST_TIME_LIMIT, REWARD_BREAK_ZENNY, RANK_TIERS } = __req('game/constants.js');
+const { RNG, dist, clamp } = __req('game/rng.js');
+const { createProfile, applyRewards, defenseFactor, weaponDamageFactor } = __req('game/profile.js');
+const { createPlayer, updatePlayer, damagePlayer, swingActiveNow, sharpnessTier, bowDistanceFactor } = __req('game/player.js');
+const { createMonster, updateMonster, applyDamageToMonster, partPositions } = __req('game/monster.js');
+const { getAIInput } = __req('game/ai.js');
+const { obstaclesForField } = __req('game/obstacles.js');
+const STATES = { TITLE: 'TITLE', CAMP: 'CAMP', HUNT: 'HUNT', PAUSE: 'PAUSE', CLEAR: 'CLEAR', FAIL: 'FAIL' };
+function createGame(seed = 20261215) {
+  return {
+    state: STATES.TITLE,
+    profile: createProfile(),
+    seed,
+    rng: new RNG(seed),
+    frame: 0,
+    questId: null,
+    player: null, monster: null,
+    elapsedFrames: 0, timeLeftFrames: QUEST_TIME_LIMIT,
+    events: [], popups: [], effects: [],
+    arrows: [], enemyProjectiles: [], pools: [], shockwaves: [],
+    fieldObstacles: [],
+    hitstop: 0, shakePower: 0,
+    aiMode: false, aiMemory: {},
+    result: null, rewardsApplied: false,
+    message: null, messageTimer: 0,
+    titleIdleFrames: 0,
+  };
+}
+function drainEvents(game) { const e = game.events; game.events = []; return e; }
+function ev(game, e) { game.events.push(e); }
+function addPopup(game, x, y, text, color = '#ffffff', big = false) {
+  game.popups.push({ x, y, text: String(text), t: big ? 70 : 46, max: big ? 70 : 46, color, big, vy: -0.9 });
+  if (game.popups.length > 42) game.popups.splice(0, game.popups.length - 42);
+}
+function addEffect(game, fx) { game.effects.push(fx); if (game.effects.length > 80) game.effects.splice(0, game.effects.length - 80); }
+function resetProfile(game) {
+  game.profile = createProfile();
+  return game.profile;
+}
+function loadProfileIntoGame(game, profile) { game.profile = profile; return profile; }
+function toTitle(game) {
+  game.state = STATES.TITLE; game.player = null; game.monster = null; game.questId = null;
+  clearHuntEntities(game); game.result = null; game.titleIdleFrames = 0;
+}
+function toCamp(game) {
+  game.state = STATES.CAMP; game.player = null; game.monster = null; game.questId = null;
+  clearHuntEntities(game); game.result = null;
+}
+function clearHuntEntities(game) {
+  game.arrows = []; game.enemyProjectiles = []; game.pools = []; game.shockwaves = [];
+  game.effects = []; game.popups = []; game.hitstop = 0; game.shakePower = 0;
+  game.fieldObstacles = [];
+  game.tracks = [];
+}
+function startQuest(game, questId, opts = {}) {
+  const q = QUESTS.find(x => x.id === Number(questId)) || QUESTS[0];
+  if (opts.seed !== undefined) game.rng = new RNG(opts.seed);
+  game.questId = q.id;
+  game.state = STATES.HUNT;
+  game.elapsedFrames = 0;
+  game.timeLeftFrames = QUEST_TIME_LIMIT;
+  game.rewardsApplied = false;
+  game.result = null;
+  game.aiMemory = {};
+  if (opts.aiMode !== undefined) game.aiMode = !!opts.aiMode;
+  clearHuntEntities(game);
+  game.player = createPlayer(game.profile, opts.weaponType || game.profile.weaponType);
+  // allow test/progression override
+  if (opts.weaponLv) { game.player.weaponLv = opts.weaponLv; game.profile.weaponLv = opts.weaponLv; }
+  const mdef = MONSTERS[q.monsterId];
+  game.fieldObstacles = obstaclesForField(mdef.field);
+  const rankTier = opts.rankTier || (game.profile && game.profile.rankTier) || 'low';
+  const challengeMode = opts.challengeMode !== undefined ? !!opts.challengeMode : !!(game.profile && game.profile.challengeMode);
+  game.rankTier = rankTier;
+  game.challengeMode = challengeMode;
+  game.huntPhase = 'SEARCH';
+  game.monster = createMonster(q.monsterId, { rankTier, challengeMode, searching: true });
+  const mx = 220 + (game.rng ? game.rng.next() * 520 : 260);
+  const my = 150 + (game.rng ? game.rng.next() * 90 : 40);
+  game.monster.x = mx; game.monster.y = my;
+  game.monster.patrolX = mx; game.monster.patrolY = my;
+  game.monster.facing = Math.PI / 2;
+  game.player.x = WORLD_W / 2; game.player.y = 760;
+  game.player.facing = -Math.PI / 2;
+  game.tracks = [0.28, 0.54, 0.78].map((t, idx) => ({
+    x: clamp(game.player.x + (mx - game.player.x) * t + (idx % 2 === 0 ? -45 : 45), 60, WORLD_W - 60),
+    y: clamp(game.player.y + (my - game.player.y) * t, 60, WORLD_H - 60),
+    collected: false,
+  }));
+  game.message = '探索中：痕跡を辿って探せ!';
+  game.messageTimer = 90;
+  ev(game, { type: 'questStart', questId: q.id, monsterId: q.monsterId, rankTier, challengeMode });
+  return game;
+}
+function togglePause(game) {
+  if (game.state === STATES.HUNT) { game.state = STATES.PAUSE; ev(game, { type: 'pause' }); }
+  else if (game.state === STATES.PAUSE) { game.state = STATES.HUNT; ev(game, { type: 'resume' }); }
+}
+function abandonQuest(game) {
+  if (game.state === STATES.HUNT || game.state === STATES.PAUSE) {
+    ev(game, { type: 'abandon' });
+    toCamp(game);
+  }
+}
+
+function questDef(game) { return QUESTS.find(q => q.id === game.questId); }
+
+function calcGrade(timeSec, faints, brokenCount) {
+  let score = 0;
+  if (timeSec < 60) score += 3;
+  else if (timeSec < 120) score += 2;
+  else score += 1;
+  if (faints === 0) score += 2;
+  else if (faints === 1) score += 1;
+  score += Math.min(2, brokenCount);
+  if (score >= 6) return 'S';
+  if (score >= 4) return 'A';
+  return 'B';
+}
+
+function finishQuest(game, success, reason) {
+  const p = game.player, m = game.monster;
+  const q = questDef(game);
+  const timeSec = game.elapsedFrames / 60;
+  const tier = RANK_TIERS[game.rankTier || 'low'] || RANK_TIERS.low;
+  const chalMul = game.challengeMode ? 1.5 : 1.0;
+  const totalMul = tier.rewardMul * chalMul;
+  if (success && q && m && !game.rewardsApplied) {
+    const def = m.def;
+    const mats = {};
+    for (const [k, v] of Object.entries(def.materials)) mats[k] = Math.max(1, Math.round(v * (tier.id === 'g' ? 2 : tier.id === 'high' ? 1.5 : 1)));
+    let zenny = Math.round(def.zenny * totalMul);
+    for (const bp of m.brokenParts) {
+      if (bp === 'head') zenny += Math.round(REWARD_BREAK_ZENNY * totalMul);
+      else { zenny += Math.round(REWARD_BREAK_ZENNY * totalMul); for (const [k, v] of Object.entries(def.breakMaterials)) mats[k] = (mats[k] || 0) + v; }
+    }
+    const rewards = { zenny, materials: mats, questId: q.id, rankTier: tier.id, timeSec, brokenParts: [...m.brokenParts] };
+    applyRewards(game.profile, rewards);
+    game.rewardsApplied = true;
+    const grade = calcGrade(timeSec, p ? p.faints : 0, m.brokenParts.length);
+    game.result = { success: true, questId: q.id, rankLabel: tier.label, grade, monsterName: def.name, timeSec, timeFrames: game.elapsedFrames, rewards, brokenParts: [...m.brokenParts], faints: p ? p.faints : 0, justEvades: p ? p.justEvadeCount : 0 };
+    ev(game, { type: 'questClear', rewards });
+  } else {
+    let repelRewards = null;
+    if (reason === 'ESCAPED' && q && m && !game.rewardsApplied) {
+      const firstMat = Object.keys(m.def.materials)[0];
+      repelRewards = { zenny: Math.round(m.def.zenny * 0.3 * totalMul), materials: firstMat ? { [firstMat]: 1, '素材': 1 } : { '素材': 1 } };
+      game.profile.zenny += repelRewards.zenny;
+      for (const [k, v] of Object.entries(repelRewards.materials)) game.profile.materials[k] = (game.profile.materials[k] || 0) + v;
+      game.rewardsApplied = true;
+    }
+    game.result = { success: false, questId: game.questId, rankLabel: tier.label, monsterName: m ? m.def.name : '', timeSec, timeFrames: game.elapsedFrames, reason: reason || 'FAILED', rewards: repelRewards, faints: p ? p.faints : 0 };
+    ev(game, { type: 'questFail', reason: game.result.reason });
+  }
+  game.state = success ? STATES.CLEAR : STATES.FAIL;
+}
+
+function damagePlayerCtx(game) {
+  return (dmg, srcX, srcY, opts = {}) => {
+    const p = game.player;
+    if (!p) return { result: 'iframe', damage: 0 };
+    const before = p.hp;
+    const res = damagePlayer(p, dmg, srcX, srcY, game.events, { defenseFactor: defenseFactor(game.profile), knockback: opts.knockback });
+    if (res.result === 'hit') {
+      addPopup(game, p.x, p.y - 30, '-' + res.damage, '#ff7a6b');
+      game.shakePower = Math.max(game.shakePower, 5);
+      // interrupt sharpen station handled in player
+    } else if (res.result === 'justEvade') {
+      addPopup(game, p.x, p.y - 36, 'JUST EVADE!', '#7deeff', true);
+      game.message = 'JUST EVADE!'; game.messageTimer = 55;
+      game.hitstop = Math.max(game.hitstop, 2);
+    }
+    void before;
+    return res;
+  };
+}
+
+function resolvePlayerSwing(game) {
+  const p = game.player, m = game.monster;
+  if (!p || !m || !p.swing || p.swing.hitDone || m.state === 'dead') return;
+  if (!swingActiveNow(p)) return;
+  const sw = p.swing;
+  const d = dist(p.x, p.y, m.x, m.y);
+  if (d > sw.range + m.def.bodyR) return;
+  let diff = Math.abs(((Math.atan2(m.y - p.y, m.x - p.x) - sw.angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+  if (!(d < 52 || diff <= sw.arc / 2 + 0.25)) return;
+  sw.hitDone = true;
+  const pos = partPositions(m);
+  const hitX = p.x + Math.cos(sw.angle) * Math.min(sw.range * 0.62, Math.max(30, d * 0.7));
+  const hitY = p.y + Math.sin(sw.angle) * Math.min(sw.range * 0.62, Math.max(30, d * 0.7));
+  void pos;
+  const matchup = (m.def.weaponMatchup && m.def.weaponMatchup[p.weaponType]) || 1;
+  const dmg = Math.round(sw.damage * sw.sharpMult * weaponDamageFactor(game.profile) * matchup);
+  const res = applyDamageToMonster(m, dmg, hitX, hitY, { flinch: sw.flinch }, game.events);
+  addPopup(game, m.x + (game.rng ? 0 : 0), m.y - m.def.bodyR - 12, res.damage, res.part === 'head' ? '#ffd95e' : '#ffffff', sw.stage >= 2);
+  if (res.part === 'head') addPopup(game, hitX, hitY - 18, '弱点!', '#ffd95e');
+  else if (matchup >= 1.2) addPopup(game, hitX, hitY - 18, '有効!', '#9fe8a9');
+  else if (matchup <= 0.85) addPopup(game, hitX, hitY - 18, '耐性…', '#b8c0d4');
+  if (res.broken) { addPopup(game, m.x, m.y - 70, '部位破壊!', '#ff9d5c', true); game.shakePower = Math.max(game.shakePower, 8); }
+  if (res.downed) addPopup(game, m.x, m.y - 88, 'ダウン!', '#7deeff', true);
+  game.hitstop = Math.max(game.hitstop, p.weaponType === 'great' && sw.stage >= 2 ? 6 : 3);
+  game.shakePower = Math.max(game.shakePower, p.weaponType === 'great' ? 5 : 2);
+  addEffect(game, { kind: 'slash', x: hitX, y: hitY, angle: sw.angle, t: 10, max: 10, stage: sw.stage, weapon: p.weaponType });
+  ev(game, { type: 'playerHitMonster', damage: res.damage, part: res.part, broken: res.broken, killed: res.killed });
+  p.lastSwingHit = true;
+}
+
+function updateProjectiles(game) {
+  const p = game.player, m = game.monster;
+  const dmgPlayer = damagePlayerCtx(game);
+  // player arrows
+  for (const a of game.arrows) {
+    a.x += a.vx; a.y += a.vy; a.life--;
+    if (m && m.state !== 'dead' && dist(a.x, a.y, m.x, m.y) < m.def.bodyR + 8) {
+      a.life = 0; a.consumed = true;
+      const dPM = dist(p.x, p.y, m.x, m.y);
+      const df = bowDistanceFactor(dPM);
+      const matchup = (m.def.weaponMatchup && m.def.weaponMatchup[p.weaponType]) || 1;
+      const raw = a.damage * df * weaponDamageFactor(game.profile) * matchup;
+      const res = applyDamageToMonster(m, raw, a.x, a.y, { flinch: 9 }, game.events);
+      addPopup(game, a.x, a.y - 16, res.damage, df > 1.2 ? '#9fe8a9' : '#ffffff', df > 1.2);
+      if (df > 1.2) addPopup(game, a.x, a.y - 34, '適正距離!', '#9fe8a9');
+      if (res.broken) addPopup(game, m.x, m.y - 70, '部位破壊!', '#ff9d5c', true);
+      game.hitstop = Math.max(game.hitstop, 2);
+      ev(game, { type: 'arrowHit', damage: res.damage, part: res.part, broken: res.broken, distFactor: df });
+    }
+  }
+  game.arrows = game.arrows.filter(a => a.life > 0 && !a.consumed && a.x > -30 && a.x < WORLD_W + 30 && a.y > -30 && a.y < WORLD_H + 30);
+  if (game.arrows.length > 120) game.arrows.splice(0, game.arrows.length - 120);
+
+  // enemy projectiles
+  for (const pr of game.enemyProjectiles) {
+    pr.x += pr.vx; pr.y += pr.vy; pr.life--;
+    if (p && !p.fainting && dist(pr.x, pr.y, p.x, p.y) < pr.r + 17) {
+      const res = dmgPlayer(pr.damage, pr.x, pr.y, { knockback: 4 });
+      if (res.result === 'hit' || res.result === 'justEvade') { pr.life = 0; pr.consumed = true; }
+      else if (res.result === 'iframe') { /* passes through briefly */ }
+    }
+    if (pr.life <= 0 && !pr.consumed && pr.kind === 'poison') {
+      game.pools.push({ x: clamp(pr.x, 30, WORLD_W - 30), y: clamp(pr.y, 30, WORLD_H - 30), r: 56, t: 320, max: 320, tick: 0 });
+      ev(game, { type: 'poisonPool', x: pr.x, y: pr.y });
+    }
+  }
+  game.enemyProjectiles = game.enemyProjectiles.filter(pr => pr.life > 0 && !pr.consumed && pr.x > -40 && pr.x < WORLD_W + 40 && pr.y > -40 && pr.y < WORLD_H + 40);
+  if (game.enemyProjectiles.length > 120) game.enemyProjectiles.splice(0, game.enemyProjectiles.length - 120);
+
+  // pools
+  for (const pool of game.pools) {
+    pool.t--; pool.tick++;
+    if (p && !p.fainting && pool.t > 0 && dist(p.x, p.y, pool.x, pool.y) < pool.r) {
+      if (pool.tick % 30 === 0) dmgPlayer(6, pool.x, pool.y, { knockback: 1 });
+    }
+  }
+  game.pools = game.pools.filter(pool => pool.t > 0);
+  if (game.pools.length > 24) game.pools.splice(0, game.pools.length - 24);
+
+  // shockwaves
+  for (const s of game.shockwaves) {
+    s.r += 3.1;
+    if (p && !s.hitDone && !p.fainting) {
+      const d = dist(p.x, p.y, s.x, s.y);
+      if (Math.abs(d - s.r) < 26) {
+        const res = dmgPlayer(s.damage, s.x, s.y, { knockback: 6 });
+        if (res.result === 'hit' || res.result === 'justEvade') s.hitDone = true;
+      }
+    }
+  }
+  game.shockwaves = game.shockwaves.filter(s => s.r <= s.maxR);
+}
+
+function updateFx(game) {
+  for (const pop of game.popups) { pop.t--; pop.y += pop.vy; }
+  game.popups = game.popups.filter(x => x.t > 0);
+  for (const fx of game.effects) fx.t--;
+  game.effects = game.effects.filter(x => x.t > 0);
+  if (game.shakePower > 0) game.shakePower = Math.max(0, game.shakePower - 0.45);
+  if (game.messageTimer > 0) game.messageTimer--;
+  if (game.messageTimer <= 0) game.message = null;
+}
+function normalizeInput(inp) {
+  if (!inp) return { mx: 0, my: 0, attackHeld: false, attackPressed: false, dodgePressed: false, healPressed: false, sharpenPressed: false, pausePressed: false };
+  return {
+    mx: clamp(Number(inp.mx) || 0, -1, 1), my: clamp(Number(inp.my) || 0, -1, 1),
+    attackHeld: !!inp.attackHeld, attackPressed: !!inp.attackPressed,
+    dodgePressed: !!inp.dodgePressed, healPressed: !!inp.healPressed, sharpenPressed: !!inp.sharpenPressed,
+    pausePressed: !!inp.pausePressed,
+  };
+}
+function updateGame(game, rawInput) {
+  const input = normalizeInput(rawInput);
+  if (input.pausePressed && (game.state === STATES.HUNT || game.state === STATES.PAUSE)) {
+    togglePause(game);
+    return;
+  }
+  game.frame++;
+  if (game.state === STATES.TITLE) { game.titleIdleFrames++; updateFx(game); return; }
+  if (game.state === STATES.CAMP || game.state === STATES.CLEAR || game.state === STATES.FAIL) { updateFx(game); return; }
+  if (game.state === STATES.PAUSE) { return; }
+  if (game.state !== STATES.HUNT) return;
+
+  const p = game.player, m = game.monster;
+  if (!p || !m) { toCamp(game); return; }
+
+  if (game.hitstop > 0) { game.hitstop--; updateFx(game); return; }
+
+  game.elapsedFrames++;
+  game.timeLeftFrames--;
+  if (game.timeLeftFrames <= 0) { finishQuest(game, false, 'TIME_UP'); return; }
+
+  let actInput = input;
+  if (game.aiMode) actInput = normalizeInput({ ...getAIInput(game), pausePressed: false });
+
+  updatePlayer(p, actInput, {
+    events: game.events,
+    monster: m,
+    obstacles: game.fieldObstacles,
+    spawnArrow: (a) => { game.arrows.push(a); if (game.arrows.length > 120) game.arrows.shift(); },
+  });
+
+  // faint respawn / fail
+  if (p.justFainted) {
+    p.justFainted = false;
+    if (p.faints >= 3) { finishQuest(game, false, 'FAINTED'); updateFx(game); return; }
+    p.x = WORLD_W / 2; p.y = WORLD_H - 90;
+    p.hp = p.maxHp; p.stamina = 100; p.kx = 0; p.ky = 0;
+    p.iframeTimer = 150; p.hurtTimer = 0; p.fainting = false; p.action = null; p.swing = null;
+    ev(game, { type: 'respawn', faints: p.faints });
+    addPopup(game, p.x, p.y - 30, 'キャンプへ送り返された!', '#ffffff');
+    // drop monster aggro briefly by resetting it to idle
+    if (m.state !== 'dead') { m.state = 'idle'; m.attackId = null; m.timer = 0; }
+  }
+
+  resolvePlayerSwing(game);
+
+  if (game.huntPhase === 'SEARCH') {
+    for (const tr of game.tracks || []) {
+      if (!tr.collected && dist(p.x, p.y, tr.x, tr.y) < 38) {
+        tr.collected = true;
+        p.stamina = Math.min(p.maxStamina, p.stamina + 20);
+        addPopup(game, tr.x, tr.y - 20, '痕跡発見!', '#7deeff');
+        ev(game, { type: 'trackFound', x: tr.x, y: tr.y });
+      }
+    }
+    if (dist(p.x, p.y, m.x, m.y) <= 380 || game.elapsedFrames >= 300 || m.hp < m.maxHp || (m.state !== 'idle' && m.state !== 'move')) {
+      game.huntPhase = 'COMBAT';
+      m.searching = false;
+      game.message = `${m.def.name} 発見！`;
+      game.messageTimer = 75;
+      game.shakePower = Math.max(game.shakePower, 5);
+      ev(game, { type: 'monsterFound', x: m.x, y: m.y });
+    }
+  }
+
+  updateMonster(m, {
+    player: p, rng: game.rng, events: game.events, obstacles: game.fieldObstacles,
+    damagePlayer: (dmg, sx, sy, opts) => damagePlayerCtx(game)(dmg, sx, sy, opts),
+    spawnProjectile: (pr) => { game.enemyProjectiles.push(pr); if (game.enemyProjectiles.length > 120) game.enemyProjectiles.shift(); },
+    spawnShockwave: (s) => game.shockwaves.push(s),
+    addEffect: (fx) => addEffect(game, fx),
+    shake: (v) => { game.shakePower = Math.max(game.shakePower, v); },
+  });
+
+  updateProjectiles(game);
+
+  if (m.escaped) {
+    finishQuest(game, false, 'ESCAPED'); updateFx(game); return;
+  }
+  if (m.state === 'fleeing' && m.fleeTimer % 180 === 179) {
+    game.message = `逃走中！残り${Math.ceil(m.fleeTimer / 60)}秒`;
+    game.messageTimer = 70;
+  }
+  if (m.state === 'dead') {
+    if (m.deadTimer <= 0) { finishQuest(game, true); updateFx(game); return; }
+  }
+  // sanity guardrails
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.hp)) { p.x = WORLD_W / 2; p.y = WORLD_H / 2; p.hp = Math.max(1, p.maxHp); }
+  if (!Number.isFinite(m.x) || !Number.isFinite(m.hp)) { m.x = WORLD_W / 2; m.y = WORLD_H / 2; m.hp = Math.max(1, m.hp || 1); }
+  updateFx(game);
+}
+function questById(id) { return QUESTS.find(q => q.id === Number(id)); }
+__exp.sharpnessTier = sharpnessTier;
+
+__exp.createGame = createGame;
+__exp.drainEvents = drainEvents;
+__exp.resetProfile = resetProfile;
+__exp.loadProfileIntoGame = loadProfileIntoGame;
+__exp.toTitle = toTitle;
+__exp.toCamp = toCamp;
+__exp.startQuest = startQuest;
+__exp.togglePause = togglePause;
+__exp.abandonQuest = abandonQuest;
+__exp.normalizeInput = normalizeInput;
+__exp.updateGame = updateGame;
+__exp.questById = questById;
+__exp.STATES = STATES;
+  });
+
+  __def('render/layout.js', function (__exp, __req) {
+// Shared UI layout: menu buttons + touch buttons + HUD click areas.
+// Used by both renderer (draw) and input/main (hit testing). Coordinates are in
+// the 480x640 internal resolution.
+const TOUCH_BUTTONS = [
+  { id: 'attack', label: 'ATK', x: 404, y: 556, r: 40, color: '#e5484d' },
+  { id: 'dodge', label: 'DODGE', x: 306, y: 594, r: 31, color: '#3e9bff' },
+  { id: 'heal', label: '回復', x: 404, y: 462, r: 27, color: '#39c26d' },
+  { id: 'sharpen', label: '砥石', x: 318, y: 498, r: 27, color: '#f2b63d' },
+];
+const PAUSE_BTN = { x: 434, y: 76, w: 38, h: 28 };
+const MUTE_BTN = { x: 392, y: 76, w: 38, h: 28 };
+const STICK_BASE = { x: 96, y: 548, r: 50 };
+function hitCircle(b, x, y) { return Math.hypot(x - b.x, y - b.y) <= b.r + 6; }
+function hitRect(b, x, y) { return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h; }
+function getMenuButtons(state, game) {
+  const B = [];
+  const btn = (id, x, y, w, h, label, sub = '') => B.push({ id, x, y, w, h, label, sub });
+  if (state === 'TITLE') {
+    btn('continue', 80, 392, 320, 58, '続きから');
+    btn('newGame', 80, 464, 320, 58, '最初からはじめる');
+    btn('demo', 80, 536, 320, 46, 'AIハンターデモを見る');
+  } else if (state === 'CAMP') {
+    for (let i = 0; i < 4; i++) btn('quest' + (i + 1), 28, 118 + i * 54, 424, 48, 'QUEST ' + (i + 1));
+    btn('rank', 28, 338, 206, 42, 'ランク切替');
+    btn('challenge', 244, 338, 208, 42, '高難度');
+    btn('weapon', 28, 390, 140, 52, '武器切替');
+    btn('upWeapon', 176, 390, 148, 52, '武器強化');
+    btn('upArmor', 332, 390, 120, 52, '防具強化');
+    btn('backTitle', 28, 452, 140, 44, 'タイトルへ');
+    btn('mute', 332, 452, 120, 44, '音声 ON/OFF');
+  } else if (state === 'PAUSE') {
+    btn('resume', 100, 252, 280, 56, '再開する');
+    btn('abandon', 100, 322, 280, 56, 'クエストを捨てる');
+    btn('mute', 100, 392, 280, 46, '音声 ON/OFF');
+  } else if (state === 'CLEAR' || state === 'FAIL') {
+    btn('toCamp', 100, 486, 280, 58, '拠点へ戻る');
+  }
+  return B;
+}
+function findButton(buttons, x, y) {
+  for (const b of buttons) if (hitRect(b, x, y)) return b;
+  return null;
+}
+
+__exp.hitCircle = hitCircle;
+__exp.hitRect = hitRect;
+__exp.getMenuButtons = getMenuButtons;
+__exp.findButton = findButton;
+__exp.TOUCH_BUTTONS = TOUCH_BUTTONS;
+__exp.PAUSE_BTN = PAUSE_BTN;
+__exp.MUTE_BTN = MUTE_BTN;
+__exp.STICK_BASE = STICK_BASE;
+  });
+
+  __def('render/mapping3d.js', function (__exp, __req) {
+// Pure logical<->3D mapping, telegraph geometry and camera rig math.
+// No THREE / DOM imports: safe to import and unit-test in Node.
+// Logical space: x east, y south, (0,0)..(960,960). World space: X east, Z south, Y up.
+const { WORLD_W, WORLD_H, VIEW_W, VIEW_H } = __req('game/constants.js');
+const WORLD3_SIZE = 48; // world units across the whole 960x960 logical field
+const UNIT_SCALE = WORLD3_SIZE / WORLD_W; // 0.05 world units per logical px
+const LOGICAL_PER_UNIT = 1 / UNIT_SCALE; // 20 logical px per world unit
+const GROUND_Y = 0;
+const TELEGRAPH_Y = 0.03; // danger zones are projected flat on the floor, exactly at hit size
+const POOL_Y = 0.04;
+const ARROW_Y = 1.0; // visual flight height matched to body hit height
+const PROJECTILE_Y = 1.15;
+const BREATH_Y = 1.15;
+function logicalToWorld(x, y) {
+  return { x: (x - WORLD_W / 2) * UNIT_SCALE, z: (y - WORLD_H / 2) * UNIT_SCALE };
+}
+function worldToLogical(x, z) {
+  return { x: x / UNIT_SCALE + WORLD_W / 2, y: z / UNIT_SCALE + WORLD_H / 2 };
+}
+function groundPoint(x, y) {
+  const w = logicalToWorld(x, y);
+  return { x: w.x, y: GROUND_Y, z: w.z };
+}
+function logicalRadiusToWorld(r) { return Math.max(0, r) * UNIT_SCALE; }
+function worldRadiusToLogical(r) { return Math.max(0, r) / UNIT_SCALE; }
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a <= -Math.PI) a += Math.PI * 2;
+  return a;
+}
+// Models are built facing local +Z. Yaw about +Y rotates +Z to (sin yaw, 0, cos yaw).
+// Logical facing th has direction (cos th, sin th) in (east, south) = world (X, Z).
+function facingToYaw(facing) { return normalizeAngle(Math.atan2(Math.cos(facing), Math.sin(facing))); }
+function yawToFacing(yaw) { return normalizeAngle(Math.atan2(Math.cos(yaw), Math.sin(yaw))); }
+function logicalDirToWorld(dx, dy) {
+  const l = Math.hypot(dx, dy) || 1;
+  return { x: dx / l, z: dy / l };
+}
+
+// --- Camera rig: diagonal high-angle follow, smoothed + clamped ---
+// Pitch 45deg (oblique from above) and azimuth 45deg: the camera sits to the
+// south-east of the hunter, looking north-west across the field, so models
+// show their fronts/sides instead of a flat top-down silhouette.
+const CAMERA_PITCH_DEG = 45;
+const CAMERA_AZIMUTH_DEG = 45; // measured from south (+Z) toward east (+X)
+const CAMERA_DISTANCE = 33; // world units from target
+const CAMERA_FOV_DEG = 50;
+
+// Rotate screen-space input (mx = right, my = down) into logical axes for a
+// camera at the given azimuth, so W always moves the hunter screen-up.
+function rotateScreenToLogical(mx, my, azimuthDeg = CAMERA_AZIMUTH_DEG) {
+  const a = azimuthDeg * Math.PI / 180;
+  const sin = Math.sin(a), cos = Math.cos(a);
+  return { x: mx * cos + my * sin, y: -mx * sin + my * cos };
+}
+function clampCameraCenter(x, y, marginX = VIEW_W / 2, marginY = VIEW_H / 2) {
+  return {
+    x: Math.min(WORLD_W - marginX, Math.max(marginX, x)),
+    y: Math.min(WORLD_H - marginY, Math.max(marginY, y)),
+  };
+}
+function smoothCameraTarget(prev, next, alpha = 0.1, marginX, marginY) {
+  if (!prev) return clampCameraCenter(next.x, next.y, marginX, marginY);
+  const t = { x: prev.x + (next.x - prev.x) * alpha, y: prev.y + (next.y - prev.y) * alpha };
+  return clampCameraCenter(t.x, t.y, marginX, marginY);
+}
+// Returns world-space camera position + target for a logical-space focus point.
+function computeCameraPose(focusX, focusY, opts = {}) {
+  const pitch = (opts.pitchDeg ?? CAMERA_PITCH_DEG) * Math.PI / 180;
+  const azimuthDeg = opts.azimuthDeg ?? CAMERA_AZIMUTH_DEG;
+  const az = azimuthDeg * Math.PI / 180;
+  const dist = opts.distance ?? CAMERA_DISTANCE;
+  const c = clampCameraCenter(focusX, focusY, opts.marginX, opts.marginY);
+  const t = logicalToWorld(c.x, c.y);
+  const target = { x: t.x, y: 0, z: t.z };
+  // Camera sits diagonally above (south-east at 45deg azimuth) looking
+  // north-west/down at the hunter.
+  const horiz = dist * Math.cos(pitch);
+  const position = {
+    x: target.x + horiz * Math.sin(az),
+    y: target.y + dist * Math.sin(pitch),
+    z: target.z + horiz * Math.cos(az),
+  };
+  return { position, target, focus: c, pitchDeg: opts.pitchDeg ?? CAMERA_PITCH_DEG, azimuthDeg, distance: dist };
+}
+
+// --- Telegraph / hit-zone shapes in world space (hit distances unchanged) ---
+// Input is the same descriptor produced by monster.getTelegraphInfo() in logical coords.
+function telegraphToWorld(info) {
+  if (!info) return null;
+  if (info.kind === 'circle') {
+    const c = logicalToWorld(info.x, info.y);
+    return {
+      kind: 'circle', center: { x: c.x, z: c.z }, radius: logicalRadiusToWorld(info.r),
+      progress: info.progress ?? 0, attackId: info.attackId, state: info.state, y: TELEGRAPH_Y,
+    };
+  }
+  if (info.kind === 'line') {
+    const o = logicalToWorld(info.x, info.y);
+    const d = logicalDirToWorld(info.dirX, info.dirY);
+    const length = logicalRadiusToWorld(info.length);
+    const width = logicalRadiusToWorld(info.width);
+    // Rectangular zone spans -20px..length from the source, exactly like pointInTelegraph.
+    const back = logicalRadiusToWorld(20);
+    const span = length + back;
+    const cx = o.x + d.x * (length / 2 - back / 2);
+    const cz = o.z + d.z * (length / 2 - back / 2);
+    return {
+      kind: 'rect', origin: { x: o.x, z: o.z }, dir: d, yaw: facingToYaw(Math.atan2(info.dirY, info.dirX)),
+      length, width, back, span,
+      center: { x: cx, z: cz }, progress: info.progress ?? 0, attackId: info.attackId, state: info.state, y: TELEGRAPH_Y,
+    };
+  }
+  return null;
+}
+// World-space corners of a rect telegraph descriptor (for tests / exact floor projection).
+function rectCornersWorld(rect) {
+  if (!rect || rect.kind !== 'rect') return [];
+  const d = rect.dir;
+  const px = -d.z, pz = d.x; // perpendicular in world XZ
+  const base = { x: rect.origin.x - d.x * rect.back, z: rect.origin.z - d.z * rect.back };
+  const span = rect.span ?? rect.length + rect.back;
+  const far = { x: base.x + d.x * span, z: base.z + d.z * span };
+  const hw = rect.width / 2;
+  return [
+    { x: base.x + px * hw, z: base.z + pz * hw },
+    { x: base.x - px * hw, z: base.z - pz * hw },
+    { x: far.x - px * hw, z: far.z - pz * hw },
+    { x: far.x + px * hw, z: far.z + pz * hw },
+  ];
+}
+// Sector/arc descriptor (used for breath/cone flavour; circles/rects cover logic telegraphs).
+function sectorToWorld(x, y, facing, arcRad, rangeLogical) {
+  const c = logicalToWorld(x, y);
+  return {
+    kind: 'sector', center: { x: c.x, z: c.z }, radius: logicalRadiusToWorld(rangeLogical),
+    yaw: facingToYaw(facing), arc: arcRad, facing, y: TELEGRAPH_Y,
+  };
+}
+function hash01(n) { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); }
+
+__exp.logicalToWorld = logicalToWorld;
+__exp.worldToLogical = worldToLogical;
+__exp.groundPoint = groundPoint;
+__exp.logicalRadiusToWorld = logicalRadiusToWorld;
+__exp.worldRadiusToLogical = worldRadiusToLogical;
+__exp.normalizeAngle = normalizeAngle;
+__exp.facingToYaw = facingToYaw;
+__exp.yawToFacing = yawToFacing;
+__exp.logicalDirToWorld = logicalDirToWorld;
+__exp.rotateScreenToLogical = rotateScreenToLogical;
+__exp.clampCameraCenter = clampCameraCenter;
+__exp.smoothCameraTarget = smoothCameraTarget;
+__exp.computeCameraPose = computeCameraPose;
+__exp.telegraphToWorld = telegraphToWorld;
+__exp.rectCornersWorld = rectCornersWorld;
+__exp.sectorToWorld = sectorToWorld;
+__exp.hash01 = hash01;
+__exp.WORLD3_SIZE = WORLD3_SIZE;
+__exp.UNIT_SCALE = UNIT_SCALE;
+__exp.LOGICAL_PER_UNIT = LOGICAL_PER_UNIT;
+__exp.GROUND_Y = GROUND_Y;
+__exp.TELEGRAPH_Y = TELEGRAPH_Y;
+__exp.POOL_Y = POOL_Y;
+__exp.ARROW_Y = ARROW_Y;
+__exp.PROJECTILE_Y = PROJECTILE_Y;
+__exp.BREATH_Y = BREATH_Y;
+__exp.CAMERA_PITCH_DEG = CAMERA_PITCH_DEG;
+__exp.CAMERA_AZIMUTH_DEG = CAMERA_AZIMUTH_DEG;
+__exp.CAMERA_DISTANCE = CAMERA_DISTANCE;
+__exp.CAMERA_FOV_DEG = CAMERA_FOV_DEG;
+  });
+
+  __def('render/renderer.js', function (__exp, __req) {
+// Canvas renderer: multi-part monsters, telegraphs, fields, HUD, touch UI, menus.
+// All drawing via Canvas2D passed in; no DOM access.
+const { VIEW_W, VIEW_H, WORLD_W, WORLD_H, QUESTS, MONSTERS, FIELD_INFO, WEAPONS, FIELD_OBSTACLES, RANK_TIERS } = __req('game/constants.js');
+const { getTelegraphInfo, partPositions } = __req('game/monster.js');
+const { sharpnessTier, bowDistanceFactor } = __req('game/player.js');
+const { weaponCost, armorCost, maxEquipLvFor } = __req('game/profile.js');
+const { TOUCH_BUTTONS, PAUSE_BTN, MUTE_BTN, STICK_BASE, getMenuButtons } = __req('render/layout.js');
+
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+function text(ctx, str, x, y, size, color, align = 'center', weight = 'bold') {
+  ctx.font = `${weight} ${size}px sans-serif`;
+  ctx.textAlign = align; ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  ctx.fillText(String(str), x, y);
+}
+function shadowEllipse(ctx, x, y, rx, ry, alpha = 0.3) {
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(0,0,0,${alpha})`; ctx.fill();
+}
+function hash(n) { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); }
+
+function drawButton(ctx, b, opts = {}) {
+  const grad = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+  if (opts.disabled) { grad.addColorStop(0, '#4a4a52'); grad.addColorStop(1, '#33333a'); }
+  else { grad.addColorStop(0, '#8a5a2b'); grad.addColorStop(1, '#6b411d'); }
+  rr(ctx, b.x, b.y, b.w, b.h, 12);
+  ctx.fillStyle = grad; ctx.fill();
+  ctx.strokeStyle = opts.disabled ? '#666' : '#ffd98a'; ctx.lineWidth = 2; ctx.stroke();
+  let fs = Math.min(19, b.h * 0.38);
+  ctx.font = `bold ${fs}px sans-serif`;
+  while (fs > 10 && ctx.measureText(b.label).width > b.w - 14) { fs -= 1; ctx.font = `bold ${fs}px sans-serif`; }
+  text(ctx, b.label, b.x + b.w / 2, b.y + b.h / 2 - (b.sub ? 8 : 0), fs, opts.disabled ? '#999' : '#fff2d5');
+  if (b.sub) text(ctx, b.sub, b.x + b.w / 2, b.y + b.h / 2 + 13, 11, opts.disabled ? '#888' : '#ffe2a8', 'center', 'normal');
+}
+
+function drawField(ctx, game, camX, camY) {
+  const q = QUESTS.find(x => x.id === game.questId);
+  const fieldId = game.monster ? game.monster.def.field : (q ? MONSTERS[q.monsterId].field : 'forest');
+  const F = FIELD_INFO[fieldId];
+  ctx.fillStyle = F.ground;
+  ctx.fillRect(camX, camY, VIEW_W, VIEW_H);
+  // checker mow pattern
+  const tile = 80;
+  ctx.fillStyle = F.ground2;
+  for (let ty = Math.floor(camY / tile); ty < Math.ceil((camY + VIEW_H) / tile); ty++) {
+    for (let tx = Math.floor(camX / tile); tx < Math.ceil((camX + VIEW_W) / tile); tx++) {
+      if ((tx + ty) % 2 === 0) ctx.fillRect(tx * tile, ty * tile, tile, tile);
+    }
+  }
+  // decor deterministic by world grid cell
+  for (let i = 0; i < 90; i++) {
+    const dx = hash(i * 3 + 1) * (WORLD_W - 60) + 30;
+    const dy = hash(i * 3 + 2) * (WORLD_H - 60) + 30;
+    if (dx < camX - 60 || dx > camX + VIEW_W + 60 || dy < camY - 60 || dy > camY + VIEW_H + 60) continue;
+    if (F.decor === 'tree') {
+      ctx.fillStyle = '#2c4f22'; ctx.beginPath(); ctx.arc(dx, dy, 15 + hash(i) * 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3f6d31'; ctx.beginPath(); ctx.arc(dx - 5, dy - 5, 9 + hash(i + 9) * 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#6d4c2f'; ctx.fillRect(dx - 3, dy + 8, 6, 10);
+    } else if (F.decor === 'pool') {
+      ctx.fillStyle = 'rgba(90,140,110,0.65)'; ctx.beginPath(); ctx.ellipse(dx, dy, 22 + hash(i) * 16, 12 + hash(i + 4) * 7, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#7a8a5a'; ctx.fillRect(dx - 2, dy - 14, 4, 16);
+    } else if (F.decor === 'lava') {
+      ctx.strokeStyle = 'rgba(255,120,40,0.85)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(dx - 18, dy); ctx.lineTo(dx - 4, dy + 5); ctx.lineTo(dx + 8, dy - 3); ctx.lineTo(dx + 20, dy + 4); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,160,60,0.5)'; ctx.beginPath(); ctx.arc(dx, dy, 4, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(180,190,230,0.35)'; ctx.fillRect(dx - 8, dy - 16, 16, 34);
+      ctx.fillStyle = 'rgba(30,34,55,0.5)'; ctx.fillRect(dx - 11, dy - 19, 22, 6);
+    }
+  }
+  // arena border
+  ctx.strokeStyle = F.accent; ctx.lineWidth = 6; ctx.strokeRect(4, 4, WORLD_W - 8, WORLD_H - 8);
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 2; ctx.strokeRect(12, 12, WORLD_W - 24, WORLD_H - 24);
+}
+
+// Field obstacles (2D fallback): flat zones first (pond/lava/grass), tall solids separately.
+function drawObstacles(ctx, game, tallOnly, frame) {
+  const fid = game.monster ? game.monster.def.field : 'forest';
+  const obs = (game.fieldObstacles && game.fieldObstacles.length) ? game.fieldObstacles : (FIELD_OBSTACLES[fid] || []);
+  for (const o of obs) {
+    const isFlat = o.kind === 'pond' || o.kind === 'lava' || o.kind === 'grass';
+    if (tallOnly === isFlat) continue;
+    const seed = o.x * 0.37 + o.y * 0.91;
+    if (o.kind === 'pond') {
+      ctx.beginPath(); ctx.ellipse(o.x, o.y, o.r * 1.12, o.r * 0.82, 0, 0, Math.PI * 2);
+      ctx.fillStyle = fid === 'swamp' ? 'rgba(77,125,102,0.85)' : fid === 'tower' ? 'rgba(90,109,150,0.85)' : 'rgba(63,127,140,0.85)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(220,240,230,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(o.x - o.r * 0.3, o.y - o.r * 0.15, o.r * 0.35, o.r * 0.18, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fill();
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + hash(seed + i); ctx.beginPath(); ctx.arc(o.x + Math.cos(a) * o.r * 1.1, o.y + Math.sin(a) * o.r * 0.8, 4, 0, Math.PI * 2); ctx.fillStyle = '#8b93a8'; ctx.fill(); }
+      if (fid === 'swamp') for (let i = 0; i < 4; i++) { const gx = o.x + (hash(seed + i * 3) - 0.5) * o.r * 1.6; ctx.strokeStyle = '#5d8f49'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(gx, o.y + 6); ctx.lineTo(gx + 3, o.y - 10); ctx.stroke(); }
+    } else if (o.kind === 'lava') {
+      ctx.beginPath(); ctx.ellipse(o.x, o.y, o.r * 1.12, o.r * 0.8, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#7a2d12'; ctx.fill(); ctx.strokeStyle = '#3a2418'; ctx.lineWidth = 3; ctx.stroke();
+      const pulse = 0.75 + Math.sin(frame * 0.15 + seed) * 0.25;
+      ctx.beginPath(); ctx.ellipse(o.x, o.y, o.r * (0.7 + pulse * 0.15), o.r * 0.48, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255,140,40,${0.75 * pulse})`; ctx.fill();
+      ctx.beginPath(); ctx.ellipse(o.x - 6, o.y - 4, o.r * 0.35, o.r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,210,90,0.8)'; ctx.fill();
+    } else if (o.kind === 'grass') {
+      ctx.beginPath(); ctx.ellipse(o.x, o.y, o.r, o.r * 0.68, 0, 0, Math.PI * 2);
+      ctx.fillStyle = fid === 'volcano' ? 'rgba(140,110,60,0.4)' : 'rgba(50,110,45,0.4)'; ctx.fill();
+      ctx.strokeStyle = fid === 'volcano' ? '#a58a54' : '#6db75e'; ctx.lineWidth = 2;
+      for (let i = 0; i < 9; i++) {
+        const gx = o.x + (hash(seed + i * 5) - 0.5) * o.r * 1.7;
+        const gy = o.y + (hash(seed + i * 7) - 0.5) * o.r * 1.1;
+        ctx.beginPath(); ctx.moveTo(gx - 4, gy + 5); ctx.lineTo(gx, gy - 9); ctx.lineTo(gx + 4, gy + 5); ctx.stroke();
+      }
+    } else if (o.kind === 'tree') {
+      shadowEllipse(ctx, o.x, o.y + o.r * 0.5, o.r * 1.1, o.r * 0.45, 0.25);
+      ctx.fillStyle = '#6d4c2f'; ctx.fillRect(o.x - 4, o.y - 2, 8, o.r * 0.5);
+      ctx.fillStyle = '#2c4f22'; ctx.beginPath(); ctx.arc(o.x, o.y - o.r * 0.45, o.r * 0.95, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3f6d31'; ctx.beginPath(); ctx.arc(o.x - o.r * 0.3, o.y - o.r * 0.65, o.r * 0.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5d8f49'; ctx.beginPath(); ctx.arc(o.x - o.r * 0.35, o.y - o.r * 0.8, o.r * 0.32, 0, Math.PI * 2); ctx.fill();
+    } else if (o.kind === 'deadtree') {
+      shadowEllipse(ctx, o.x, o.y + o.r * 0.5, o.r, o.r * 0.4, 0.22);
+      ctx.strokeStyle = '#8a7a63'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(o.x, o.y + o.r * 0.5); ctx.lineTo(o.x + 3, o.y - o.r * 0.7); ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(o.x + 1, o.y - o.r * 0.2); ctx.lineTo(o.x - o.r * 0.8, o.y - o.r * 0.7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(o.x + 2, o.y - o.r * 0.45); ctx.lineTo(o.x + o.r * 0.75, o.y - o.r * 0.95); ctx.stroke();
+      ctx.lineCap = 'butt';
+    } else if (o.kind === 'rock' || o.kind === 'stone') {
+      shadowEllipse(ctx, o.x, o.y + o.r * 0.35, o.r * 1.05, o.r * 0.38, 0.28);
+      ctx.fillStyle = '#7d8494';
+      ctx.beginPath();
+      ctx.moveTo(o.x - o.r, o.y + o.r * 0.3); ctx.lineTo(o.x - o.r * 0.4, o.y - o.r * 0.55); ctx.lineTo(o.x + o.r * 0.5, o.y - o.r * 0.7); ctx.lineTo(o.x + o.r, o.y + o.r * 0.25); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#4a5064'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#a8b0c2'; ctx.beginPath(); ctx.moveTo(o.x - o.r * 0.4, o.y - o.r * 0.55); ctx.lineTo(o.x + o.r * 0.5, o.y - o.r * 0.7); ctx.lineTo(o.x + o.r * 0.2, o.y - o.r * 0.1); ctx.closePath(); ctx.fill();
+    } else if (o.kind === 'pillar') {
+      shadowEllipse(ctx, o.x + 4, o.y + o.r * 0.5, o.r * 1.05, o.r * 0.4, 0.28);
+      ctx.fillStyle = '#5a6480'; ctx.fillRect(o.x - o.r * 0.55, o.y - o.r * 0.4, o.r * 1.1, o.r * 0.9);
+      ctx.strokeStyle = '#232a42'; ctx.lineWidth = 2; ctx.strokeRect(o.x - o.r * 0.55, o.y - o.r * 0.4, o.r * 1.1, o.r * 0.9);
+      ctx.fillStyle = '#8b93a8'; ctx.fillRect(o.x - o.r * 0.72, o.y - o.r * 0.62, o.r * 1.44, o.r * 0.34);
+      ctx.strokeRect(o.x - o.r * 0.72, o.y - o.r * 0.62, o.r * 1.44, o.r * 0.34);
+      ctx.beginPath(); ctx.arc(o.x, o.y - o.r * 0.1, o.r * 0.3, 0, Math.PI * 2); ctx.fillStyle = '#aebaff'; ctx.fill();
+    } else if (o.kind === 'spire') {
+      shadowEllipse(ctx, o.x, o.y + o.r * 0.4, o.r, o.r * 0.4, 0.28);
+      ctx.fillStyle = '#4a3a34';
+      ctx.beginPath(); ctx.moveTo(o.x - o.r * 0.8, o.y + o.r * 0.4); ctx.lineTo(o.x, o.y - o.r * 1.1); ctx.lineTo(o.x + o.r * 0.8, o.y + o.r * 0.4); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#ff8c2e'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(o.x - 4, o.y); ctx.lineTo(o.x + 3, o.y - o.r * 0.35); ctx.lineTo(o.x - 2, o.y - o.r * 0.6); ctx.stroke();
+    }
+  }
+}
+
+function drawTelegraph(ctx, game) {
+  const m = game.monster;
+  if (!m) return;
+  const info = getTelegraphInfo(m);
+  if (!info) return;
+  const frame = game.frame;
+  const pulse = 0.22 + 0.12 * Math.sin(frame * 0.45);
+  ctx.save();
+  if (info.kind === 'circle') {
+    ctx.beginPath(); ctx.arc(info.x, info.y, info.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,40,30,${pulse})`; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,90,60,0.95)'; ctx.lineWidth = 3; ctx.setLineDash([14, 9]); ctx.stroke(); ctx.setLineDash([]);
+    // shrinking timing ring inside remaining zone
+    const shrink = info.r * (1 - Math.min(1, info.progress) * 0.65);
+    ctx.beginPath(); ctx.arc(info.x, info.y, Math.max(6, shrink), 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,220,120,0.9)'; ctx.lineWidth = 3; ctx.stroke();
+    // center marker
+    ctx.beginPath(); ctx.moveTo(info.x - 9, info.y); ctx.lineTo(info.x + 9, info.y);
+    ctx.moveTo(info.x, info.y - 9); ctx.lineTo(info.x, info.y); ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 2; ctx.stroke();
+  } else {
+    ctx.translate(info.x, info.y); ctx.rotate(Math.atan2(info.dirY, info.dirX));
+    ctx.fillStyle = `rgba(255,40,30,${pulse})`;
+    ctx.fillRect(-10, -info.width / 2, info.length + 10, info.width);
+    ctx.strokeStyle = 'rgba(255,90,60,0.95)'; ctx.lineWidth = 3; ctx.setLineDash([14, 9]);
+    ctx.strokeRect(-10, -info.width / 2, info.length + 10, info.width); ctx.setLineDash([]);
+    // progress chevrons
+    const progX = -10 + (info.length + 10) * Math.min(1, info.progress);
+    ctx.beginPath(); ctx.moveTo(progX, -info.width / 2); ctx.lineTo(progX, info.width / 2);
+    ctx.strokeStyle = 'rgba(255,220,120,0.9)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore(); ctx.save();
+  }
+  ctx.restore();
+}
+
+function drawPoolsShocks(ctx, game) {
+  for (const pool of game.pools) {
+    const a = Math.min(1, pool.t / 60);
+    ctx.save(); ctx.globalAlpha = a;
+    ctx.beginPath(); ctx.ellipse(pool.x, pool.y, pool.r, pool.r * 0.72, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(96,220,80,0.5)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(160,255,120,0.8)'; ctx.lineWidth = 2; ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const bx = pool.x + Math.cos(i * 1.7 + game.frame * 0.05) * pool.r * 0.55;
+      const by = pool.y + Math.sin(i * 2.3 + game.frame * 0.04) * pool.r * 0.4;
+      ctx.beginPath(); ctx.arc(bx, by, 4 + (i % 2) * 3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(190,255,150,0.8)'; ctx.fill();
+    }
+    ctx.restore();
+  }
+  for (const s of game.shockwaves) {
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,150,50,0.9)'; ctx.lineWidth = 9; ctx.stroke();
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 0.82, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,215,120,0.65)'; ctx.lineWidth = 4; ctx.stroke();
+  }
+}
+// Draw a monster sprite centered at its (x,y) in whatever transform is active.
+// Used in-world (world coords) and for the title decoration.
+function drawMonsterSprite(ctx, mLike, frame) {
+  const def = mLike.def;
+  const R = def.bodyR * def.scale;
+  const state = mLike.state || 'idle';
+  const angry = !!mLike.angry;
+  const brokenHead = mLike.parts && mLike.parts.head.broken;
+  const brokenPart = mLike.parts && mLike.parts.part.broken;
+  const down = state === 'down';
+  const dead = state === 'dead';
+  const tele = state === 'telegraph';
+  const flash = mLike.flashTimer > 0;
+  const breath = 1 + Math.sin(frame * 0.09) * 0.025;
+  const crouch = tele ? 0.86 : 1;
+  const walk = Math.sin((mLike.walkPhase || 0) * 2.1);
+  const flap = Math.sin(frame * (angry ? 0.5 : 0.28));
+
+  ctx.save();
+  if (dead) ctx.globalAlpha = Math.max(0.25, Math.min(1, (mLike.deadTimer ?? 100) / 100));
+  // angry aura
+  if (angry && !dead) {
+    const pulse = 0.5 + 0.18 * Math.sin(frame * 0.35);
+    const g = ctx.createRadialGradient(0, 0, R * 0.4, 0, 0, R * 2.1);
+    g.addColorStop(0, `rgba(255,60,30,${0.35 * pulse + 0.15})`);
+    g.addColorStop(1, 'rgba(255,60,30,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, R * 2.1, 0, Math.PI * 2); ctx.fill();
+    // flicker flames
+    ctx.fillStyle = 'rgba(255,120,40,0.85)';
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + frame * 0.05;
+      const fx = Math.cos(a) * R * 1.25, fy = Math.sin(a) * R * 1.05;
+      const fh = 12 + 8 * Math.sin(frame * 0.6 + i * 1.7);
+      ctx.beginPath(); ctx.moveTo(fx - 6, fy); ctx.lineTo(fx, fy - fh); ctx.lineTo(fx + 6, fy); ctx.closePath(); ctx.fill();
+    }
+  }
+  // somersault / tailspin rotation applied by caller transform before this call (world path sets rot)
+  ctx.scale(breath, crouch * (down ? 0.78 : 1));
+
+  const bodyCol = flash ? '#ffffff' : def.bodyColor;
+  const darkCol = flash ? '#ffd9d9' : def.darkColor;
+  const belly = def.bellyColor;
+  const isFlyer = def.id === 'ignisleus' || def.id === 'vulgrea';
+  const isBird = def.id === 'venombeak';
+
+  // wings (behind body): local +x is forward, wings extend sideways (±y), swept back (-x)
+  if (isFlyer || isBird) {
+    const wingLen = isFlyer ? R * 1.7 : R * 1.25;
+    const torn = brokenPart && def.partName === 'wing';
+    for (const side of [-1, 1]) {
+      const len = wingLen * (torn && side === 1 ? 0.5 : 1);
+      const flapY = flap * R * 0.22;
+      ctx.beginPath();
+      ctx.moveTo(R * 0.45, side * R * 0.28);
+      ctx.quadraticCurveTo(R * 0.05, side * len * 0.62, -R * 0.42, side * (len + flapY));
+      if (torn && side === 1) {
+        ctx.lineTo(-R * 0.55, side * len * 0.62);
+        ctx.lineTo(-R * 0.38, side * len * 0.7);
+        ctx.lineTo(-R * 0.72, side * len * 0.3);
+      } else {
+        ctx.lineTo(-R * 0.78, side * len * 0.42);
+      }
+      ctx.lineTo(-R * 0.55, side * R * 0.3);
+      ctx.closePath();
+      ctx.fillStyle = torn && side === 1 ? '#b8b8c4' : def.wingColor; ctx.fill();
+      ctx.strokeStyle = darkCol; ctx.lineWidth = 2; ctx.stroke();
+      // wing finger lines
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(R * 0.2, side * R * 0.35); ctx.lineTo(-R * 0.4, side * (len * 0.92 + flapY)); ctx.stroke();
+    }
+  }
+  // legs
+  ctx.fillStyle = darkCol;
+  const legSwing = (state === 'idle' || state === 'move' || state === 'recovery') ? walk * R * 0.22 : 0;
+  for (const [lx, ly, ph] of [[-R * 0.55, R * 0.62, 1], [R * 0.55, R * 0.62, -1], [-R * 0.55, -R * 0.62, -1], [R * 0.55, -R * 0.62, 1]]) {
+    ctx.beginPath(); ctx.ellipse(lx + legSwing * ph, ly, R * 0.2, R * 0.26, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // tail (behind body, opposite facing +x in local space)
+  {
+    const tailLen = R * (def.partName === 'tail' ? 1.7 : 1.25) * (brokenPart ? 0.42 : 1);
+    const wag = Math.sin(frame * 0.12 + (mLike.walkPhase || 0)) * R * 0.22;
+    ctx.strokeStyle = bodyCol; ctx.lineWidth = R * 0.34; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-R * 0.7, 0);
+    ctx.quadraticCurveTo(-R * 0.7 - tailLen * 0.55, wag * 0.5, -R * 0.7 - tailLen, wag);
+    ctx.stroke();
+    if (brokenPart) {
+      // bandaged stub
+      ctx.strokeStyle = '#f5f0e0'; ctx.lineWidth = R * 0.16;
+      ctx.beginPath(); ctx.moveTo(-R * 0.7 - tailLen * 0.72, wag * 0.85); ctx.lineTo(-R * 0.7 - tailLen * 0.98, wag); ctx.stroke();
+      ctx.strokeStyle = darkCol; ctx.lineWidth = 2;
+      const bx = -R * 0.7 - tailLen * 0.85, by = wag * 0.92;
+      ctx.beginPath(); ctx.moveTo(bx - 6, by - 6); ctx.lineTo(bx + 6, by + 6); ctx.moveTo(bx + 6, by - 6); ctx.lineTo(bx - 6, by + 6); ctx.stroke();
+    } else if (def.id === 'dosgureed') {
+      ctx.fillStyle = darkCol; ctx.beginPath(); ctx.arc(-R * 0.7 - tailLen, wag, R * 0.3, 0, Math.PI * 2); ctx.fill(); // club tail
+    } else if (def.id === 'ignisleus') {
+      ctx.fillStyle = darkCol; ctx.beginPath(); ctx.moveTo(-R * 0.7 - tailLen, wag - 10); ctx.lineTo(-R * 0.7 - tailLen - 14, wag); ctx.lineTo(-R * 0.7 - tailLen, wag + 10); ctx.closePath(); ctx.fill(); // blade
+    } else if (isBird) {
+      ctx.strokeStyle = def.wingColor; ctx.lineWidth = R * 0.16;
+      for (const o of [-0.35, 0, 0.35]) { ctx.beginPath(); ctx.moveTo(-R * 0.7, 0); ctx.lineTo(-R * 0.7 - tailLen, wag + o * R); ctx.stroke(); }
+    }
+    ctx.lineCap = 'butt';
+  }
+  // body
+  ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.82, 0, 0, Math.PI * 2);
+  ctx.fillStyle = bodyCol; ctx.fill();
+  ctx.strokeStyle = darkCol; ctx.lineWidth = 3; ctx.stroke();
+  // belly plate
+  ctx.beginPath(); ctx.ellipse(R * 0.12, R * 0.18, R * 0.58, R * 0.46, 0, 0, Math.PI * 2);
+  ctx.fillStyle = belly; ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 1.5;
+  for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(R * (0.12 + i * 0.22), -R * 0.28); ctx.lineTo(R * (0.12 + i * 0.22), R * 0.6); ctx.stroke(); }
+  // back spikes
+  ctx.fillStyle = darkCol;
+  for (let i = 0; i < 4; i++) {
+    const sx = R * (0.55 - i * 0.34), sy = -R * 0.72 + Math.abs(i - 1.5) * 3;
+    ctx.beginPath(); ctx.moveTo(sx - 7, sy + 12); ctx.lineTo(sx, sy - 8 - (i === 1 ? 5 : 0)); ctx.lineTo(sx + 7, sy + 12); ctx.closePath(); ctx.fill();
+  }
+  // head group at +x
+  ctx.save(); ctx.translate(R * 0.92, 0);
+  const headR = def.headR * def.scale;
+  const mouthOpen = tele || state === 'active' || state === 'roar-anger' ? 0.55 : 0.18 + Math.sin(frame * 0.2) * 0.05;
+  ctx.beginPath(); ctx.arc(0, 0, headR, 0, Math.PI * 2);
+  ctx.fillStyle = bodyCol; ctx.fill(); ctx.strokeStyle = darkCol; ctx.lineWidth = 3; ctx.stroke();
+  if (isBird) {
+    // long beak
+    ctx.fillStyle = '#ffcf4d';
+    ctx.beginPath(); ctx.moveTo(headR * 0.4, -headR * 0.34); ctx.lineTo(headR * 2.1, headR * (0.1 + mouthOpen * 0.25)); ctx.lineTo(headR * 0.4, headR * 0.3); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = darkCol; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = belly; ctx.beginPath(); ctx.ellipse(headR * 0.9, headR * 0.42, headR * 0.8, headR * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    // crest
+    ctx.strokeStyle = def.wingColor; ctx.lineWidth = 4;
+    for (const o of [-0.5, 0, 0.5]) { ctx.beginPath(); ctx.moveTo(-headR * 0.2, -headR * 0.8); ctx.quadraticCurveTo(-headR * 0.4, -headR * 1.3, -headR * (0.5 + Math.abs(o)), -headR * 1.35 + o * 8); ctx.stroke(); }
+  } else {
+    // jaw
+    ctx.fillStyle = belly;
+    ctx.beginPath(); ctx.ellipse(headR * 0.42, headR * (0.34 + mouthOpen * 0.3), headR * 0.62, headR * (0.24 + mouthOpen * 0.2), 0, 0, Math.PI * 2); ctx.fill();
+    // fangs
+    ctx.fillStyle = '#ffffff';
+    for (const fx of [0.55, 0.95]) {
+      ctx.beginPath(); ctx.moveTo(headR * fx, headR * 0.24); ctx.lineTo(headR * (fx + 0.12), headR * 0.24); ctx.lineTo(headR * (fx + 0.06), headR * (0.52 + mouthOpen * 0.2)); ctx.closePath(); ctx.fill();
+    }
+    // horns
+    ctx.fillStyle = darkCol;
+    for (const s of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(-headR * 0.25, s * headR * 0.55); ctx.lineTo(-headR * 0.95, s * headR * (0.95 + (def.id === 'vulgrea' ? 0.35 : 0))); ctx.lineTo(-headR * 0.05, s * headR * 0.3); ctx.closePath(); ctx.fill();
+    }
+    if (def.id === 'dosgureed') { /* mane spikes */ ctx.fillStyle = darkCol; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-headR * (0.5 + i * 0.3), -headR * 0.6); ctx.lineTo(-headR * (0.6 + i * 0.3), -headR * 1.05); ctx.lineTo(-headR * (0.25 + i * 0.3), -headR * 0.45); ctx.closePath(); ctx.fill(); } }
+    if (def.id === 'ignisleus') { ctx.fillStyle = '#ffd23d'; ctx.beginPath(); ctx.moveTo(headR * 0.1, -headR * 0.85); ctx.lineTo(headR * 0.32, -headR * 1.25); ctx.lineTo(headR * 0.5, -headR * 0.8); ctx.closePath(); ctx.fill(); }
+  }
+  // eye
+  const eyeY = -headR * 0.18;
+  if (dead || down) {
+    ctx.strokeStyle = darkCol; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(headR * 0.28 - 5, eyeY - 5); ctx.lineTo(headR * 0.28 + 5, eyeY + 5); ctx.moveTo(headR * 0.28 + 5, eyeY - 5); ctx.lineTo(headR * 0.28 - 5, eyeY + 5); ctx.stroke();
+  } else {
+    ctx.fillStyle = angry ? '#ff3524' : '#20242e';
+    ctx.beginPath(); ctx.arc(headR * 0.28, eyeY, angry ? headR * 0.2 : headR * 0.16, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(headR * 0.28 + 2, eyeY - 2, 2, 0, Math.PI * 2); ctx.fill();
+    if (angry) { ctx.strokeStyle = '#20242e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(headR * 0.05, eyeY - headR * 0.3); ctx.lineTo(headR * 0.5, eyeY - headR * 0.12); ctx.stroke(); }
+  }
+  // broken head scar/crack
+  if (brokenHead) {
+    ctx.strokeStyle = 'rgba(40,30,20,0.85)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-headR * 0.3, -headR * 0.7); ctx.lineTo(-headR * 0.1, -headR * 0.2); ctx.lineTo(-headR * 0.35, headR * 0.15); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-headR * 0.1, -headR * 0.2); ctx.lineTo(headR * 0.3, -headR * 0.05); ctx.stroke();
+    ctx.fillStyle = '#f5f0e0'; ctx.fillRect(-headR * 0.42, -headR * 0.82, 12, 5);
+  }
+  ctx.restore(); // head
+  ctx.restore();
+
+  // down stars (screen/world space above sprite, unrotated caller handles pos)
+  if (down && !dead) {
+    ctx.save();
+    for (let i = 0; i < 3; i++) {
+      const a = frame * 0.07 + (i * Math.PI * 2) / 3;
+      const sx = Math.cos(a) * R * 0.9, sy = -R * 1.35 + Math.sin(a) * 7;
+      ctx.fillStyle = '#ffe95e';
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const rr2 = k % 2 === 0 ? 8 : 3.5;
+        const aa = (k / 10) * Math.PI * 2 + a;
+        const px = sx + Math.cos(aa) * rr2, py = sy + Math.sin(aa) * rr2;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawMonster(ctx, game, m) {
+  // shadow
+  const airborne = (m.attackId === 'pounce' || m.attackId === 'meteor') && m.state === 'active';
+  const airH = airborne ? Math.sin(Math.min(1, m.leapT || 0) * Math.PI) * 44 : 0;
+  shadowEllipse(ctx, m.x, m.y + m.def.bodyR * 0.55, m.def.bodyR * (airborne ? 1 - airH / 160 : 1.05), m.def.bodyR * 0.4, airborne ? 0.22 : 0.32);
+  ctx.save();
+  ctx.translate(m.x, m.y - airH);
+  ctx.rotate(m.facing);
+  const spinny = (m.attackId === 'tailspin' && m.state === 'active') || (m.attackId === 'somersault' && m.state === 'active');
+  if (spinny) ctx.rotate(m.rot || 0);
+  if (m.state === 'dead') ctx.rotate(0.5);
+  drawMonsterSprite(ctx, m, game.frame);
+  ctx.restore();
+  if (m.flashTimer > 0) { /* sprite already flashed white */ }
+}
+
+function drawPlayer(ctx, game, p) {
+  const blink = p.hurtTimer > 0 && Math.floor(game.frame / 3) % 2 === 0;
+  shadowEllipse(ctx, p.x, p.y + 16, 20, 8, 0.32);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (blink) ctx.globalAlpha = 0.45;
+  const wcol = p.weapon.accent;
+  // charge glow
+  if (p.charging) {
+    const st = Math.min(2, Math.floor(p.chargeFrames / 28));
+    const cols = ['#ffffff', '#ffe95e', '#ff9d2e'];
+    const r = 26 + st * 8 + Math.sin(game.frame * 0.5) * 3;
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, r + 16);
+    g.addColorStop(0, cols[st] + '55'); g.addColorStop(1, 'rgba(255,200,60,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r + 16, 0, Math.PI * 2); ctx.fill();
+    // charge pips
+    for (let i = 0; i < 3; i++) { ctx.fillStyle = i <= st ? cols[st] : 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.arc(-14 + i * 14, -30, 5, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.rotate(p.facing);
+  if (p.action && p.action.type === 'dodge') {
+    const elapsed = p.action.total - p.action.timer;
+    ctx.rotate(elapsed * 0.55);
+  }
+  // legs
+  ctx.fillStyle = '#3a3f52';
+  const lp = Math.sin(p.walkPhase * 2) * 5;
+  ctx.beginPath(); ctx.ellipse(-4 + lp, 12, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-4 - lp, -12, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
+  // body armor
+  ctx.beginPath(); ctx.ellipse(0, 0, 17, 14, 0, 0, Math.PI * 2);
+  ctx.fillStyle = blink ? '#ff8a7a' : '#54648f'; ctx.fill();
+  ctx.strokeStyle = '#232a42'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(4, 0, 10, 8, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#7d90c2'; ctx.fill();
+  // head
+  ctx.beginPath(); ctx.arc(9, 0, 8.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#f2c79b'; ctx.fill(); ctx.strokeStyle = '#7a5a38'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#8a5a2b'; ctx.beginPath(); ctx.arc(8, 0, 8.5, Math.PI * 0.55, Math.PI * 1.45); ctx.fill(); // hair back
+  // weapon visuals (local +x forward)
+  ctx.save();
+  if (p.weaponType === 'great') {
+    let ang = -0.9;
+    if (p.charging) ang = -1.25 + Math.sin(game.frame * 0.3) * 0.06;
+    else if (p.swing) {
+      const el = p.swing.total - p.swing.timer;
+      const prog = Math.min(1, el / Math.max(1, p.swing.total));
+      ang = -1.2 + prog * 2.4;
+    }
+    ctx.translate(12, 10); ctx.rotate(ang);
+    ctx.fillStyle = '#d7dde8'; ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(52, -9); ctx.lineTo(62, 0); ctx.lineTo(52, 9); ctx.lineTo(0, 5); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#5a6478'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#6b4a2a'; ctx.fillRect(-16, -3, 16, 6);
+    ctx.fillStyle = '#ffd98a'; ctx.fillRect(0, -8, 5, 16);
+  } else if (p.weaponType === 'dual') {
+    let sway = Math.sin(game.frame * 0.3) * 0.12;
+    if (p.swing) sway = Math.sin((p.swing.total - p.swing.timer) * 0.7) * 0.7;
+    for (const s of [-1, 1]) {
+      ctx.save(); ctx.translate(12, s * 11); ctx.rotate(s * 0.5 + sway * s);
+      ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.moveTo(0, -3); ctx.lineTo(30, 0); ctx.lineTo(0, 3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#6b4a2a'; ctx.fillRect(-8, -2, 8, 4);
+      ctx.restore();
+    }
+  } else {
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(16, 0, 17, -1.15, 1.15); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(16 + Math.cos(-1.15) * 17, Math.sin(-1.15) * 17); ctx.lineTo(16 + Math.cos(1.15) * 17, Math.sin(1.15) * 17); ctx.stroke();
+    ctx.strokeStyle = '#5a3a1a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(40, 0); ctx.stroke();
+  }
+  ctx.restore();
+  // heal / sharpen props
+  if (p.action && p.action.type === 'heal') {
+    ctx.save(); ctx.rotate(-p.facing);
+    ctx.fillStyle = '#e5484d'; ctx.beginPath(); ctx.arc(10, -12, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(7, -20, 6, 5);
+    text(ctx, '+', 10, -12, 14, '#fff');
+    ctx.restore();
+  }
+  if (p.action && p.action.type === 'sharpen') {
+    ctx.save(); ctx.rotate(-p.facing);
+    ctx.fillStyle = '#9aa3b5'; ctx.beginPath(); ctx.ellipse(16, 8, 10, 6, 0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ffe95e'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) { const a = game.frame * 0.4 + i * 2.1; ctx.beginPath(); ctx.moveTo(16 + Math.cos(a) * 12, 8 + Math.sin(a) * 8); ctx.lineTo(16 + Math.cos(a) * 18, 8 + Math.sin(a) * 13); ctx.stroke(); }
+    ctx.restore();
+  }
+  ctx.restore();
+  if (p.iframeTimer > 0) {
+    ctx.beginPath(); ctx.arc(p.x, p.y, 26 + Math.sin(game.frame * 0.3) * 3, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(125,238,255,0.8)'; ctx.lineWidth = 2.5; ctx.stroke();
+  }
+}
+
+function drawProjectiles(ctx, game) {
+  for (const a of game.arrows) {
+    const ang = Math.atan2(a.vy, a.vx);
+    ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(ang);
+    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(9, 0); ctx.stroke();
+    ctx.fillStyle = '#e8eef7'; ctx.beginPath(); ctx.moveTo(9, -4); ctx.lineTo(16, 0); ctx.lineTo(9, 4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff6b5e'; ctx.beginPath(); ctx.moveTo(-11, 0); ctx.lineTo(-16, -4); ctx.lineTo(-16, 4); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  for (const pr of game.enemyProjectiles) {
+    if (pr.kind === 'poison') {
+      ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r, 0, Math.PI * 2);
+      ctx.fillStyle = '#7ee06b'; ctx.fill(); ctx.strokeStyle = '#2f7d23'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(pr.x - 3, pr.y - 3, 4, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill();
+    } else {
+      const fl = 1 + Math.sin(game.frame * 0.8 + pr.x * 0.1) * 0.25;
+      ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r * fl, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff8c2e'; ctx.fill();
+      ctx.beginPath(); ctx.arc(pr.x, pr.y, pr.r * 0.55, 0, Math.PI * 2); ctx.fillStyle = '#ffd23d'; ctx.fill();
+    }
+  }
+}
+
+function drawEffects(ctx, game) {
+  for (const fx of game.effects) {
+    const a = Math.max(0, fx.t / fx.max);
+    ctx.save(); ctx.globalAlpha = a;
+    if (fx.kind === 'slash') {
+      ctx.translate(fx.x, fx.y); ctx.rotate(fx.angle);
+      const big = fx.stage >= 2;
+      ctx.strokeStyle = big ? '#ffd23d' : '#bfe9ff'; ctx.lineWidth = big ? 9 : 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, 0, big ? 82 : 64, -1.0, 1.0); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, (big ? 82 : 64) * 0.82, -0.9, 0.9); ctx.stroke();
+    } else if (fx.kind === 'impact') {
+      ctx.translate(fx.x, fx.y);
+      ctx.strokeStyle = '#ffb35c'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(0, 0, fx.r * (1 - a * 0.4), 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,180,90,0.35)';
+      ctx.beginPath(); ctx.arc(0, 0, fx.r * 0.7, 0, Math.PI * 2); ctx.fill();
+    } else if (fx.kind === 'spin') {
+      ctx.translate(fx.x, fx.y); ctx.rotate(fx.angle || 0);
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(0, 0, fx.r * 0.9, 0, 1.9); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawPopups(ctx, game, project) {
+  for (const pop of game.popups) {
+    const a = Math.min(1, pop.t / 18);
+    const pt = project ? project(pop.x, pop.y) : { x: pop.x, y: pop.y };
+    if (!pt) continue;
+    ctx.save(); ctx.globalAlpha = a;
+    const size = pop.big ? 24 : 16;
+    ctx.font = `900 ${size}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.strokeText(pop.text, pt.x, pt.y);
+    ctx.fillStyle = pop.color; ctx.fillText(pop.text, pt.x, pt.y);
+    ctx.restore();
+  }
+}
+
+function bar(ctx, x, y, w, h, frac, colA, colB) {
+  rr(ctx, x, y, w, h, h / 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
+  const f = Math.max(0, Math.min(1, frac));
+  if (f > 0) {
+    const g = ctx.createLinearGradient(x, y, x + w, y);
+    g.addColorStop(0, colA); g.addColorStop(1, colB);
+    rr(ctx, x + 2, y + 2, Math.max(4, (w - 4) * f), h - 4, (h - 4) / 2);
+    ctx.fillStyle = g; ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; rr(ctx, x, y, w, h, h / 2); ctx.stroke();
+}
+
+function fmtTime(frames) {
+  const s = Math.max(0, Math.ceil(frames / 60));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function drawHUD(ctx, game, opts) {
+  const p = game.player, m = game.monster;
+  if (!p || !m) return;
+  // left panel
+  rr(ctx, 8, 8, 222, 86, 10); ctx.fillStyle = 'rgba(10,14,24,0.62)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+  text(ctx, 'HP', 26, 24, 11, '#ffb3a8', 'left');
+  bar(ctx, 48, 17, 168, 13, p.hp / p.maxHp, '#ff5e4d', '#ffb03a');
+  text(ctx, `${Math.ceil(p.hp)}/${p.maxHp}`, 216, 24, 11, '#fff', 'right');
+  text(ctx, 'ST', 26, 44, 11, '#c8ffb0', 'left');
+  bar(ctx, 48, 37, 168, 10, p.stamina / p.maxStamina, '#9fe85e', '#e8ff6b');
+  if (p.weaponType === 'bow') {
+    const d = Math.hypot(p.x - m.x, p.y - m.y);
+    const f = bowDistanceFactor(d);
+    const opt = f > 1.2;
+    text(ctx, opt ? '適正距離!' : `距離 ${Math.round(d)}`, 48, 62, 12, opt ? '#7dff8f' : '#cfd6e4', 'left');
+    text(ctx, WEAPONS.bow.name, 216, 62, 11, '#9fe8a9', 'right');
+  } else {
+    const tier = sharpnessTier(p);
+    text(ctx, '斬れ味', 26, 62, 11, tier.color, 'left');
+    bar(ctx, 62, 55, 110, 10, p.sharpness / 100, tier.color, tier.color);
+    if (p.charging) text(ctx, '溜め中', 180, 62, 12, '#ffd23d', 'left');
+    else text(ctx, tier.name, 180, 62, 12, tier.color, 'left');
+  }
+  // potions + time
+  for (let i = 0; i < p.maxPotions; i++) {
+    ctx.beginPath(); ctx.arc(30 + i * 18, 84, 7, 0, Math.PI * 2);
+    ctx.fillStyle = i < p.potions ? '#ff5e6b' : 'rgba(255,255,255,0.18)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  text(ctx, `残 ${fmtTime(game.timeLeftFrames)}`, 216, 84, 12, game.timeLeftFrames < 60 * 30 ? '#ff8a7a' : '#fff', 'right');
+  // right monster panel
+  rr(ctx, 320, 8, 152, 62, 10); ctx.fillStyle = 'rgba(10,14,24,0.62)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+  text(ctx, m.def.name, 330, 22, 13, '#fff', 'left');
+  bar(ctx, 330, 32, 132, 10, m.hp / m.maxHp, '#ff5e4d', '#c23dff');
+  let badge = '';
+  if (m.state === 'fleeing') badge = '逃走中!';
+  else if (m.state === 'down') badge = 'ダウン!';
+  else if (m.state === 'flinch') badge = '怯み';
+  else if (m.angry) badge = '怒り!';
+  else if (m.brokenParts.length) badge = '部位破壊';
+  if (badge) {
+    rr(ctx, 344, 48, 104, 16, 8);
+    ctx.fillStyle = badge.includes('怒') ? 'rgba(230,50,30,0.9)' : badge.includes('ダウン') ? 'rgba(40,160,200,0.9)' : 'rgba(120,90,200,0.9)';
+    ctx.fill();
+    text(ctx, badge, 396, 56, 11, '#fff');
+  }
+  const mu = (m.def.weaponMatchup && m.def.weaponMatchup[p.weaponType]) || 1;
+  const muTxt = mu >= 1.2 ? '相性◎' : mu <= 0.85 ? '相性△' : '相性○';
+  const brokenTxt = m.brokenParts.length ? `破壊:${m.brokenParts.map(x => x === 'head' ? '頭' : m.def.partLabel).join('・')}` : muTxt;
+  text(ctx, brokenTxt, 396, 66, 9, mu >= 1.2 ? '#9fe8a9' : mu <= 0.85 ? '#ffb3a8' : '#ffd98a');
+  if (game.huntPhase === 'SEARCH') {
+    const dM = Math.round(Math.hypot(m.x - p.x, m.y - p.y));
+    const ang = Math.atan2(m.y - p.y, m.x - p.x);
+    const dirLbl = ang < -2.35 || ang > 2.35 ? '←' : ang < -0.78 ? '↑' : ang < 0.78 ? '→' : '↓';
+    rr(ctx, VIEW_W / 2 - 96, 102, 192, 24, 12);
+    ctx.fillStyle = 'rgba(20,55,80,0.85)'; ctx.fill();
+    ctx.strokeStyle = '#7deeff'; ctx.lineWidth = 1.5; ctx.stroke();
+    text(ctx, `探索中 ${dirLbl} 約${dM}m`, VIEW_W / 2, 114, 12, '#7deeff');
+  } else if (m.state === 'fleeing' && m.fleeTimer > 0) {
+    rr(ctx, VIEW_W / 2 - 110, 102, 220, 24, 12);
+    ctx.fillStyle = 'rgba(150,35,20,0.9)'; ctx.fill();
+    ctx.strokeStyle = '#ffd23d'; ctx.lineWidth = 1.5; ctx.stroke();
+    text(ctx, `逃走阻止! 残 ${(m.fleeTimer / 60).toFixed(1)}秒`, VIEW_W / 2, 114, 12, '#ffd98a');
+  }
+  // pause/mute buttons (drawn, hit-tested via layout)
+  for (const [b, lbl] of [[PAUSE_BTN, '❚❚'], [MUTE_BTN, opts.muted ? '♪✕' : '♪']]) {
+    rr(ctx, b.x, b.y, b.w, b.h, 7);
+    ctx.fillStyle = 'rgba(10,14,24,0.66)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1; ctx.stroke();
+    text(ctx, lbl, b.x + b.w / 2, b.y + b.h / 2 + 1, 13, '#fff');
+  }
+  if (game.aiMode) {
+    rr(ctx, VIEW_W / 2 - 62, 100, 124, 22, 11);
+    ctx.fillStyle = 'rgba(40,140,230,0.85)'; ctx.fill();
+    text(ctx, 'AI HUNTER', VIEW_W / 2, 112, 12, '#fff');
+  }
+  if (game.message && game.messageTimer > 0) {
+    ctx.save(); ctx.globalAlpha = Math.min(1, game.messageTimer / 20);
+    ctx.font = '900 34px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(0,60,80,0.85)'; ctx.strokeText(game.message, VIEW_W / 2, 150);
+    ctx.fillStyle = '#7deeff'; ctx.fillText(game.message, VIEW_W / 2, 150);
+    ctx.restore();
+  }
+}
+
+function drawTouch(ctx, opts) {
+  const stick = opts.stick;
+  if (stick && stick.active) {
+    ctx.beginPath(); ctx.arc(stick.ox, stick.oy, STICK_BASE.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(stick.x, stick.y, 24, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.arc(STICK_BASE.x, STICK_BASE.y, STICK_BASE.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; ctx.setLineDash([8, 7]); ctx.stroke(); ctx.setLineDash([]);
+    text(ctx, 'MOVE', STICK_BASE.x, STICK_BASE.y, 13, 'rgba(255,255,255,0.65)');
+  }
+  const pressed = opts.pressedButtons || {};
+  for (const b of TOUCH_BUTTONS) {
+    const on = !!pressed[b.id];
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fillStyle = on ? b.color : b.color + '88'; ctx.fill();
+    ctx.strokeStyle = on ? '#ffffff' : 'rgba(255,255,255,0.55)'; ctx.lineWidth = on ? 3 : 2; ctx.stroke();
+    text(ctx, b.label, b.x, b.y, b.id === 'attack' ? 17 : 12, '#fff');
+  }
+}
+
+function drawHunt(ctx, game, opts) {
+  const p = game.player, m = game.monster;
+  const camX = p ? Math.max(0, Math.min(WORLD_W - VIEW_W, p.x - VIEW_W / 2)) : 0;
+  const camY = p ? Math.max(0, Math.min(WORLD_H - VIEW_H, p.y - VIEW_H / 2)) : 0;
+  const sh = game.shakePower;
+  const shx = sh > 0 ? Math.sin(game.frame * 12.9898) * sh : 0;
+  const shy = sh > 0 ? Math.cos(game.frame * 78.233) * sh : 0;
+  ctx.save();
+  ctx.translate(-camX + shx, -camY + shy);
+  drawField(ctx, game, camX, camY);
+  drawObstacles(ctx, game, false, game.frame);
+  if (game.huntPhase === 'SEARCH' && game.tracks) {
+    for (const tr of game.tracks) {
+      if (tr.collected) continue;
+      const pulse = 0.7 + Math.sin(game.frame * 0.15) * 0.3;
+      ctx.beginPath(); ctx.arc(tr.x, tr.y, 14, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(125,238,255,${0.25 * pulse})`; ctx.fill();
+      ctx.strokeStyle = '#7deeff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(tr.x, tr.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#d6f9ff'; ctx.fill();
+    }
+  }
+  drawTelegraph(ctx, game);
+  drawPoolsShocks(ctx, game);
+  drawObstacles(ctx, game, true, game.frame);
+  if (m) drawMonster(ctx, game, m);
+  if (p && !p.fainting) drawPlayer(ctx, game, p);
+  else if (p) { /* fainted: lying marker */ shadowEllipse(ctx, p.x, p.y, 24, 10, 0.35); text(ctx, '力尽きた…', p.x, p.y - 24, 15, '#ff8a7a'); }
+  drawProjectiles(ctx, game);
+  drawEffects(ctx, game);
+  drawPopups(ctx, game);
+  ctx.restore();
+  // vignette
+  const vg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, 180, VIEW_W / 2, VIEW_H / 2, 420);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.28)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  drawHUD(ctx, game, opts);
+  drawTouch(ctx, opts);
+}
+
+function drawTitle(ctx, game, opts) {
+  const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+  g.addColorStop(0, '#1d2b53'); g.addColorStop(0.55, '#3a5a7c'); g.addColorStop(1, '#7c5a3a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // stars
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  for (let i = 0; i < 36; i++) { const sx = hash(i * 7) * VIEW_W, sy = hash(i * 7 + 1) * 240; ctx.fillRect(sx, sy, 2.5, 2.5); }
+  // mountains
+  ctx.fillStyle = '#20324a';
+  ctx.beginPath(); ctx.moveTo(0, 330); ctx.lineTo(90, 200); ctx.lineTo(180, 330); ctx.lineTo(270, 215); ctx.lineTo(370, 330); ctx.lineTo(430, 240); ctx.lineTo(480, 330); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#152238';
+  ctx.beginPath(); ctx.moveTo(0, 360); ctx.lineTo(120, 285); ctx.lineTo(250, 360); ctx.lineTo(360, 295); ctx.lineTo(480, 360); ctx.lineTo(480, 400); ctx.lineTo(0, 400); ctx.closePath(); ctx.fill();
+  // decorative monster silhouette (dosgureed-like sprite, big)
+  ctx.save();
+  ctx.translate(390, 300); ctx.scale(1.15, 1.15); ctx.rotate(0.15);
+  drawMonsterSprite(ctx, { def: MONSTERS.dosgureed, state: 'idle', angry: false, parts: { head: { broken: false }, part: { broken: false } }, walkPhase: 2, flashTimer: 0 }, game.frame);
+  ctx.restore();
+  // moon
+  ctx.beginPath(); ctx.arc(72, 84, 30, 0, Math.PI * 2); ctx.fillStyle = '#f7e8b0'; ctx.fill();
+  ctx.beginPath(); ctx.arc(86, 76, 24, 0, Math.PI * 2); ctx.fillStyle = '#1d2b53'; ctx.fill();
+
+  ctx.save();
+  ctx.font = '900 54px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(20,10,0,0.8)'; ctx.strokeText('HUNTER', VIEW_W / 2, 92);
+  const tg = ctx.createLinearGradient(0, 60, 0, 125);
+  tg.addColorStop(0, '#ffe9a8'); tg.addColorStop(1, '#ff9d2e');
+  ctx.fillStyle = tg; ctx.fillText('HUNTER', VIEW_W / 2, 92);
+  ctx.restore();
+  text(ctx, '〜 予兆を見極め、隙を突け 〜', VIEW_W / 2, 138, 17, '#ffe2a8');
+  text(ctx, opts.mode3d ? 'モンスターハンター風・本格3D狩猟アクション' : 'モンスターハンター風・本格2D狩猟アクション', VIEW_W / 2, 164, 13, '#cfd9ee', 'center', 'normal');
+  const prof = game.profile;
+  if (prof && (prof.totalKills > 0 || prof.zenny > 0)) {
+    text(ctx, `討伐 ${prof.totalKills}頭 ／ ${prof.zenny} zeny`, VIEW_W / 2, 192, 14, '#9fe8a9');
+  }
+  const buttons = getMenuButtons('TITLE', game);
+  for (const b of buttons) {
+    if (b.id === 'newGame' && opts.confirmNew) { const c = { ...b, label: '本当に最初から?', sub: 'もう一度押すとセーブが消えます' }; drawButton(ctx, c, {}); }
+    else if (b.id === 'continue' && !opts.hasSave) drawButton(ctx, { ...b, sub: '（セーブなし・拠点から）' }, {});
+    else drawButton(ctx, b, {});
+  }
+  text(ctx, 'PC: WASD/矢印 移動 ／ J攻撃(長押し溜め) ／ Space回避 ／ Q回復 ／ E砥石', VIEW_W / 2, 604, 12, '#dbe4f5', 'center', 'normal');
+  text(ctx, 'スマホ: 左ドラッグ移動 ／ 右下ボタンで攻撃・回避・回復・砥石', VIEW_W / 2, 624, 12, '#dbe4f5', 'center', 'normal');
+}
+
+function drawCamp(ctx, game, opts) {
+  const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+  g.addColorStop(0, '#7c4a26'); g.addColorStop(1, '#4a2c14');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // tent silhouettes
+  ctx.fillStyle = 'rgba(30,18,8,0.55)';
+  ctx.beginPath(); ctx.moveTo(0, VIEW_H); ctx.lineTo(70, 470); ctx.lineTo(150, VIEW_H); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(360, VIEW_H); ctx.lineTo(430, 480); ctx.lineTo(480, VIEW_H); ctx.closePath(); ctx.fill();
+  text(ctx, '拠点キャンプ', VIEW_W / 2, 34, 30, '#ffe9a8');
+  const prof = game.profile;
+  const mats = Object.entries(prof.materials).filter(([, v]) => v > 0).map(([k, v]) => `${k}x${v}`).join('  ') || '素材なし';
+  text(ctx, `HR.${prof.hr || 1} ／ ${prof.zenny} zeny ／ 討伐 ${prof.totalKills}頭`, VIEW_W / 2, 62, 14, '#fff2d5');
+  text(ctx, mats, VIEW_W / 2, 84, 12, '#ffcf87', 'center', 'normal');
+  text(ctx, `武器[${WEAPONS[prof.weaponType].name} Lv${prof.weaponLv}] 防具 Lv${prof.armorLv} ／ 回復薬はクエスト毎に5個`, VIEW_W / 2, 104, 13, '#dbe4f5', 'center', 'normal');
+
+  const tier = RANK_TIERS[prof.rankTier || 'low'] || RANK_TIERS.low;
+  const maxLv = maxEquipLvFor(prof);
+  const buttons = getMenuButtons('CAMP', game);
+  for (const b of buttons) {
+    if (b.id.startsWith('quest')) {
+      const qi = Number(b.id.slice(5)) - 1;
+      const q = QUESTS[qi]; const def = MONSTERS[q.monsterId];
+      const clearedMap = tier.id === 'g' ? (prof.clearedG || {}) : tier.id === 'high' ? (prof.clearedHigh || {}) : prof.cleared;
+      const cleared = !!clearedMap[q.id];
+      rr(ctx, b.x, b.y, b.w, b.h, 12);
+      ctx.fillStyle = cleared ? 'rgba(58,110,52,0.92)' : 'rgba(52,36,22,0.92)'; ctx.fill();
+      ctx.strokeStyle = cleared ? '#9fe8a9' : '#ffd98a'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = def.bodyColor;
+      ctx.beginPath(); ctx.arc(b.x + 26, b.y + b.h / 2, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = def.darkColor; ctx.lineWidth = 2; ctx.stroke();
+      text(ctx, `${q.name} [${q.fieldLabel}] ${def.name}`, b.x + 50, b.y + 15, 15, '#fff', 'left');
+      const best = prof.bestTimes[q.id] ? ` 最速${prof.bestTimes[q.id]}秒` : '';
+      const bestW = def.bestWeapon ? WEAPONS[def.bestWeapon].name : '大剣';
+      text(ctx, `◎${bestW} ／ 推奨:${q.recommended}${best}`, b.x + 50, b.y + 35, 11, '#ffe2a8', 'left', 'normal');
+      if (cleared) text(ctx, '✓', b.x + b.w - 20, b.y + b.h / 2, 20, '#9fe8a9');
+    } else if (b.id === 'rank') {
+      const unlockTxt = prof.unlockedRank === 'low' ? '全4種制覇で上位解放' : prof.unlockedRank === 'high' ? '上位制覇でG級解放' : 'タップで切替';
+      drawButton(ctx, { ...b, label: `ランク:${tier.label}`, sub: unlockTxt }, {});
+    } else if (b.id === 'challenge') {
+      const on = !!prof.challengeMode;
+      drawButton(ctx, { ...b, label: on ? '高難度: ON' : '高難度: OFF', sub: on ? '被ダメ1.5倍・報酬1.5倍' : '通常バランス' }, {});
+    } else if (b.id === 'weapon') {
+      drawButton(ctx, { ...b, label: `武器:${WEAPONS[prof.weaponType].name}`, sub: 'タップで切替' }, {});
+    } else if (b.id === 'upWeapon') {
+      const c = weaponCost(prof);
+      if (!c) drawButton(ctx, { ...b, label: '武器 MAX', sub: `Lv${prof.weaponLv}/${maxLv}` }, { disabled: true });
+      else {
+        const afford = prof.zenny >= c.zenny && (prof.materials['素材'] || 0) >= c.materials['素材'];
+        drawButton(ctx, { ...b, label: `武器強化→Lv${prof.weaponLv + 1}`, sub: `${c.zenny}z 素材x${c.materials['素材']}${afford ? '' : ' 不足'}` }, { disabled: !afford });
+      }
+    } else if (b.id === 'upArmor') {
+      const c = armorCost(prof);
+      if (!c) drawButton(ctx, { ...b, label: '防具 MAX', sub: `Lv${prof.armorLv}/${maxLv}` }, { disabled: true });
+      else {
+        const afford = prof.zenny >= c.zenny && (prof.materials['素材'] || 0) >= c.materials['素材'];
+        drawButton(ctx, { ...b, label: `防具強化→Lv${prof.armorLv + 1}`, sub: `${c.zenny}z 素材x${c.materials['素材']}${afford ? '' : ' 不足'}` }, { disabled: !afford });
+      }
+    } else if (b.id === 'mute') {
+      drawButton(ctx, { ...b, label: opts.muted ? '音声 OFF' : '音声 ON' }, {});
+    } else drawButton(ctx, b, {});
+  }
+  text(ctx, '赤い予兆から回避し、後隙を攻撃。部位破壊で大チャンス!', VIEW_W / 2, 528, 13, '#ffe2a8', 'center', 'normal');
+  text(ctx, '大剣:溜め斬り ／ 双剣:高速コンボ ／ 弓:適正距離で1.3倍', VIEW_W / 2, 550, 12, '#dbe4f5', 'center', 'normal');
+}
+
+function drawResult(ctx, game, success) {
+  ctx.fillStyle = success ? 'rgba(16,40,20,0.78)' : 'rgba(40,14,14,0.8)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  const r = game.result || {};
+  const failTitle = r.reason === 'ESCAPED' ? '逃走された…（撃退）' : 'クエスト失敗…';
+  text(ctx, success ? 'クエストクリア!' : failTitle, VIEW_W / 2, 114, success ? 38 : 30, success ? '#9fe8a9' : '#ff8a7a');
+  const gradeTxt = success && r.grade ? ` [${r.rankLabel || '下位'}・評価 ${r.grade}]` : '';
+  text(ctx, `${r.monsterName || ''}${gradeTxt} ${r.timeSec ? r.timeSec.toFixed(1) : '0.0'}秒 / 乙${r.faints || 0}回`, VIEW_W / 2, 158, 14, '#fff');
+  rr(ctx, 60, 200, 360, 250, 14);
+  ctx.fillStyle = 'rgba(12,16,28,0.85)'; ctx.fill();
+  ctx.strokeStyle = success ? '#9fe8a9' : '#ff8a7a'; ctx.lineWidth = 2; ctx.stroke();
+  let y = 232;
+  if (success && r.rewards) {
+    text(ctx, `獲得ゼニー ${r.rewards.zenny}z`, VIEW_W / 2, y, 18, '#ffd23d'); y += 34;
+    text(ctx, '獲得素材', VIEW_W / 2, y, 15, '#ffe2a8'); y += 26;
+    for (const [k, v] of Object.entries(r.rewards.materials)) { text(ctx, `${k} x${v}`, VIEW_W / 2, y, 15, '#fff', 'center', 'normal'); y += 24; }
+    y += 4;
+    text(ctx, r.brokenParts && r.brokenParts.length ? `部位破壊ボーナス有 (${r.brokenParts.join('・')})` : '部位破壊ボーナスなし', VIEW_W / 2, y, 14, '#ffcf87', 'center', 'normal'); y += 26;
+    text(ctx, `ジャスト回避 ${r.justEvades || 0}回`, VIEW_W / 2, y, 14, '#7deeff', 'center', 'normal');
+  } else {
+    const failMsg = r.reason === 'ESCAPED' ? '時間内に逃走を阻止できませんでした' : r.reason === 'TIME_UP' ? '時間切れになりました' : '3回力尽きました…';
+    text(ctx, failMsg, VIEW_W / 2, y + 20, 15, '#ffb3a8');
+    text(ctx, '回復薬と回避を駆使して再挑戦!', VIEW_W / 2, y + 54, 14, '#dbe4f5', 'center', 'normal');
+    text(ctx, '予兆の外へ出てから後隙を攻撃しよう', VIEW_W / 2, y + 80, 14, '#dbe4f5', 'center', 'normal');
+  }
+  for (const b of getMenuButtons(success ? 'CLEAR' : 'FAIL', game)) drawButton(ctx, b, {});
+}
+
+function drawPause(ctx, game, opts) {
+  drawHunt(ctx, game, opts);
+  ctx.fillStyle = 'rgba(6,8,16,0.68)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  text(ctx, 'ポーズ中', VIEW_W / 2, 190, 36, '#fff');
+  text(ctx, 'P / Esc で再開', VIEW_W / 2, 222, 14, '#cfd6e4', 'center', 'normal');
+  for (const b of getMenuButtons('PAUSE', game)) {
+    if (b.id === 'mute') drawButton(ctx, { ...b, label: opts.muted ? '音声 OFF' : '音声 ON' }, {});
+    else drawButton(ctx, b, {});
+  }
+}
+
+// HUD-layer entry point for the 2-layer (3D + HUD canvas) mode.
+// Draws ONLY the interface layer (menus / HUD / touch / projected popups);
+// the 3D world behind it is rendered by renderer3d.js. TITLE/CAMP/RESULT
+// screens keep their full backgrounds so menus stay readable over any scene.
+function drawOverlay(ctx, game, opts = {}) {
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+  ctx.save();
+  switch (game.state) {
+    case 'TITLE': drawTitle(ctx, game, opts); break;
+    case 'CAMP': drawCamp(ctx, game, opts); break;
+    case 'CLEAR': drawResult(ctx, game, true); break;
+    case 'FAIL': drawResult(ctx, game, false); break;
+    case 'HUNT': {
+      const vg = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, 180, VIEW_W / 2, VIEW_H / 2, 420);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.22)');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      if (opts.project) drawPopups(ctx, game, (x, y) => opts.project(x, y, 2.2));
+      drawHUD(ctx, game, opts);
+      drawTouch(ctx, opts);
+      break;
+    }
+    case 'PAUSE': {
+      drawHUD(ctx, game, opts);
+      ctx.fillStyle = 'rgba(6,8,16,0.68)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      text(ctx, 'ポーズ中', VIEW_W / 2, 190, 36, '#fff');
+      text(ctx, 'P / Esc で再開', VIEW_W / 2, 222, 14, '#cfd6e4', 'center', 'normal');
+      for (const b of getMenuButtons('PAUSE', game)) {
+        if (b.id === 'mute') drawButton(ctx, { ...b, label: opts.muted ? '音声 OFF' : '音声 ON' }, {});
+        else drawButton(ctx, b, {});
+      }
+      break;
+    }
+    default: break;
+  }
+  ctx.restore();
+}
+function draw(ctx, game, opts = {}) {
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+  ctx.save();
+  switch (game.state) {
+    case 'TITLE': drawTitle(ctx, game, opts); break;
+    case 'CAMP': drawCamp(ctx, game, opts); break;
+    case 'HUNT': drawHunt(ctx, game, opts); break;
+    case 'PAUSE': drawPause(ctx, game, opts); break;
+    case 'CLEAR': drawResult(ctx, game, true); break;
+    case 'FAIL': drawResult(ctx, game, false); break;
+    default: ctx.fillStyle = '#111'; ctx.fillRect(0, 0, VIEW_W, VIEW_H); break;
+  }
+  ctx.restore();
+}
+
+__exp.drawMonsterSprite = drawMonsterSprite;
+__exp.drawOverlay = drawOverlay;
+__exp.draw = draw;
+  });
+
+  __def('input/input.js', function (__exp, __req) {
+// PC keyboard/mouse + smartphone touch (left drag stick + right buttons).
+// Attaches to canvas/window only when attach() is called (import-safe in Node).
+const { TOUCH_BUTTONS, PAUSE_BTN, MUTE_BTN, STICK_BASE, hitCircle, hitRect } = __req('render/layout.js');
+const { rotateScreenToLogical } = __req('render/mapping3d.js');
+class InputAdapter {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.keys = new Set();
+    this.queue = { dodgePressed: false, healPressed: false, sharpenPressed: false, pausePressed: false, mutePressed: false, aiPressed: false };
+    this.touchAttack = false;
+    this.mouseAttack = false; this.mousePointerId = null;
+    this.buttonPointers = new Map(); // pointerId -> button id
+    this.stick = { active: false, id: null, ox: STICK_BASE.x, oy: STICK_BASE.y, x: STICK_BASE.x, y: STICK_BASE.y };
+    this.uiClicks = [];
+    this.pressedButtons = { attack: false, dodge: false, heal: false, sharpen: false };
+    this.prev = { attackHeld: false, dodge: false, heal: false, sharpen: false };
+    this.useTouch = false;
+    this._bound = null;
+    this._lastActivity = 0;
+    this.screenAzimuthDeg = 0; // 3D diagonal camera: rotate WASD/stick to screen axes
+  }
+  setScreenAzimuth(deg) { this.screenAzimuthDeg = Number(deg) || 0; }
+  _toView(ev) {
+    const r = this.canvas.getBoundingClientRect();
+    return {
+      x: (ev.clientX - r.left) * (480 / Math.max(1, r.width)),
+      y: (ev.clientY - r.top) * (640 / Math.max(1, r.height)),
+    };
+  }
+  attach() {
+    const onKeyDown = (e) => {
+      this._lastActivity = performance.now();
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      if (e.code === 'Space' || e.code === 'KeyK' || e.code === 'KeyX') this.queue.dodgePressed = true;
+      if (e.code === 'KeyQ' || e.code === 'Digit1') this.queue.healPressed = true;
+      if (e.code === 'KeyE' || e.code === 'Digit2') this.queue.sharpenPressed = true;
+      if (e.code === 'KeyP' || e.code === 'Escape') this.queue.pausePressed = true;
+      if (e.code === 'KeyM') this.queue.mutePressed = true;
+      if (e.code === 'KeyA' && !e.shiftKey) { /* A is move-left; AI toggle uses KeyT */ }
+      if (e.code === 'KeyT') this.queue.aiPressed = true;
+    };
+    const onKeyUp = (e) => { this.keys.delete(e.code); };
+    const onPointerDown = (e) => {
+      this._lastActivity = performance.now();
+      this.canvas.focus && this.canvas.focus();
+      const p = this._toView(e);
+      try { this.canvas.setPointerCapture(e.pointerId); } catch { /* noop */ }
+      if (hitRect(PAUSE_BTN, p.x, p.y)) { this.uiClicks.push({ x: p.x, y: p.y, kind: 'pause' }); return; }
+      if (hitRect(MUTE_BTN, p.x, p.y)) { this.uiClicks.push({ x: p.x, y: p.y, kind: 'mute' }); return; }
+      for (const b of TOUCH_BUTTONS) {
+        if (hitCircle(b, p.x, p.y)) {
+          this.useTouch = true;
+          this.buttonPointers.set(e.pointerId, b.id);
+          this._setButton(b.id, true);
+          if (b.id === 'dodge') this.queue.dodgePressed = true;
+          if (b.id === 'heal') this.queue.healPressed = true;
+          if (b.id === 'sharpen') this.queue.sharpenPressed = true;
+          return;
+        }
+      }
+      if (e.pointerType === 'mouse' && e.button === 0 && p.x >= 250) {
+        this.mouseAttack = true; this.mousePointerId = e.pointerId; return;
+      }
+      // stick anywhere on left half (touch or mouse drag)
+      if (p.x < 260) {
+        this.useTouch = e.pointerType !== 'mouse' ? true : this.useTouch;
+        this.stick.active = true; this.stick.id = e.pointerId;
+        this.stick.ox = p.x; this.stick.oy = p.y; this.stick.x = p.x; this.stick.y = p.y;
+      }
+    };
+    const onPointerMove = (e) => {
+      if (this.stick.active && e.pointerId === this.stick.id) {
+        const p = this._toView(e);
+        const dx = p.x - this.stick.ox, dy = p.y - this.stick.oy;
+        const l = Math.hypot(dx, dy), max = 52;
+        const cl = l > max ? max / l : 1;
+        this.stick.x = this.stick.ox + dx * cl; this.stick.y = this.stick.oy + dy * cl;
+      }
+    };
+    const onPointerUp = (e) => {
+      if (this.buttonPointers.has(e.pointerId)) {
+        const id = this.buttonPointers.get(e.pointerId);
+        this.buttonPointers.delete(e.pointerId);
+        this._setButton(id, false);
+      }
+      if (e.pointerId === this.mousePointerId) { this.mouseAttack = false; this.mousePointerId = null; }
+      if (this.stick.active && e.pointerId === this.stick.id) {
+        this.stick.active = false; this.stick.id = null;
+      }
+    };
+    const onContext = (e) => e.preventDefault();
+    this._bound = { onKeyDown, onKeyUp, onPointerDown, onPointerMove, onPointerUp, onContext };
+    globalThis.addEventListener('keydown', onKeyDown);
+    globalThis.addEventListener('keyup', onKeyUp);
+    this.canvas.addEventListener('pointerdown', onPointerDown);
+    this.canvas.addEventListener('pointermove', onPointerMove);
+    this.canvas.addEventListener('pointerup', onPointerUp);
+    this.canvas.addEventListener('pointercancel', onPointerUp);
+    this.canvas.addEventListener('contextmenu', onContext);
+  }
+  detach() {
+    if (!this._bound) return;
+    const b = this._bound;
+    globalThis.removeEventListener('keydown', b.onKeyDown);
+    globalThis.removeEventListener('keyup', b.onKeyUp);
+    this.canvas.removeEventListener('pointerdown', b.onPointerDown);
+    this.canvas.removeEventListener('pointermove', b.onPointerMove);
+    this.canvas.removeEventListener('pointerup', b.onPointerUp);
+    this.canvas.removeEventListener('pointercancel', b.onPointerUp);
+    this.canvas.removeEventListener('contextmenu', b.onContext);
+    this._bound = null;
+  }
+  _setButton(id, on) {
+    if (id === 'attack') this.touchAttack = on;
+    this.pressedButtons[id] = on;
+  }
+  drainUiClicks() { const c = this.uiClicks; this.uiClicks = []; return c; }
+  getSnapshot() {
+    let mx = 0, my = 0;
+    const k = this.keys;
+    if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
+    if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
+    if (k.has('KeyW') || k.has('ArrowUp')) my -= 1;
+    if (k.has('KeyS') || k.has('ArrowDown')) my += 1;
+    if (this.stick.active) {
+      const dx = (this.stick.x - this.stick.ox) / 52;
+      const dy = (this.stick.y - this.stick.oy) / 52;
+      if (Math.hypot(dx, dy) > 0.12) { mx = dx; my = dy; }
+    }
+    if (this.screenAzimuthDeg) {
+      const r = rotateScreenToLogical(mx, my, this.screenAzimuthDeg);
+      mx = r.x; my = r.y;
+    }
+    const len = Math.hypot(mx, my);
+    // attack held: keyboard J/Z, touch ATK, mouse
+    const attackHeld = !!(k.has('KeyJ') || k.has('KeyZ') || this.touchAttack || this.mouseAttack);
+    const attackPressed = attackHeld && !this.prev.attackHeld;
+    this.prev.attackHeld = attackHeld;
+    const snap = {
+      mx: len > 1 ? mx / len : mx, my: len > 1 ? my / len : my,
+      attackHeld, attackPressed,
+      dodgePressed: this.queue.dodgePressed,
+      healPressed: this.queue.healPressed,
+      sharpenPressed: this.queue.sharpenPressed,
+      pausePressed: this.queue.pausePressed,
+      mutePressed: this.queue.mutePressed,
+      aiPressed: this.queue.aiPressed,
+      pressedButtons: { ...this.pressedButtons, attack: attackHeld },
+      stick: { active: this.stick.active, ox: this.stick.ox, oy: this.stick.oy, x: this.stick.x, y: this.stick.y },
+    };
+    this.queue = { dodgePressed: false, healPressed: false, sharpenPressed: false, pausePressed: false, mutePressed: false, aiPressed: false };
+    return snap;
+  }
+}
+
+__exp.InputAdapter = InputAdapter;
+  });
+
+  __def('audio/sound.js', function (__exp, __req) {
+// Web Audio synthesized BGM (4 patterns) + SFX. Lazy-init on user gesture.
+// Safe to construct/use without AudioContext (Node tests).
+class SoundEngine {
+  constructor() {
+    this.ctx = null; this.master = null;
+    this.muted = false;
+    this.bgmMode = null;
+    this.step = 0; this.nextTime = 0;
+    this._lastSfx = new Map();
+    this._unlocked = false;
+  }
+  // Call from a real user gesture (pointer/key) — creates/resumes the context.
+  unlock() { this._unlocked = true; return this.ensure(true); }
+  ensure(force = false) {
+    if (!force && !this._unlocked) return false;
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume && this.ctx.resume(); return true; }
+    try {
+      const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+      if (!AC) return false;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.5;
+      this.master.connect(this.ctx.destination);
+      return true;
+    } catch { return false; }
+  }
+  setMuted(m) {
+    this.muted = !!m;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.5;
+  }
+  tone(freq, dur = 0.15, type = 'sine', vol = 0.2, delay = 0, glideTo = null) {
+    if (!this.ctx || !this.master) return;
+    const t0 = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t0);
+    if (glideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), t0 + dur);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  noise(dur = 0.12, freq = 1800, vol = 0.2, delay = 0, q = 1) {
+    if (!this.ctx || !this.master) return;
+    const t0 = this.ctx.currentTime + delay;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(this.master);
+    src.start(t0);
+  }
+  sfx(name) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const last = this._lastSfx.has(name) ? this._lastSfx.get(name) : -1e9;
+    if (now - last < 0.05) return; // throttle repeats
+    this._lastSfx.set(name, now);
+    switch (name) {
+      case 'swing': this.noise(0.12, 3200, 0.16); this.tone(700, 0.08, 'sine', 0.05, 0, 240); break;
+      case 'hit': this.noise(0.1, 900, 0.3); this.tone(160, 0.12, 'triangle', 0.3, 0, 80); break;
+      case 'heavyHit': this.noise(0.22, 500, 0.45); this.tone(90, 0.28, 'triangle', 0.45, 0, 45); this.tone(1200, 0.1, 'sawtooth', 0.08, 0, 300); break;
+      case 'hurt': this.tone(300, 0.16, 'sawtooth', 0.22, 0, 140); this.noise(0.1, 700, 0.15); break;
+      case 'dodge': this.noise(0.16, 2400, 0.13, 0, 0.6); break;
+      case 'justEvade': this.tone(1180, 0.12, 'sine', 0.22); this.tone(1760, 0.2, 'sine', 0.18, 0.07); break;
+      case 'heal': [660, 880, 1320].forEach((f, i) => this.tone(f, 0.14, 'sine', 0.14, i * 0.07)); break;
+      case 'sharpen': this.noise(0.3, 4200, 0.12, 0, 3); this.noise(0.2, 3800, 0.1, 0.25, 3); break;
+      case 'shoot': this.tone(900, 0.09, 'triangle', 0.16, 0, 300); this.noise(0.07, 3000, 0.1); break;
+      case 'arrowHit': this.noise(0.09, 1400, 0.22); this.tone(240, 0.1, 'triangle', 0.2, 0, 120); break;
+      case 'roar': this.tone(140, 0.7, 'sawtooth', 0.4, 0, 70); this.tone(95, 0.7, 'square', 0.22, 0.03, 55); this.noise(0.6, 400, 0.2, 0, 0.7); break;
+      case 'enrage': this.tone(110, 0.8, 'sawtooth', 0.4, 0, 220); this.noise(0.7, 600, 0.25); break;
+      case 'telegraph': this.tone(520, 0.12, 'sine', 0.07); break;
+      case 'breakPart': this.noise(0.3, 1100, 0.4); this.tone(200, 0.3, 'triangle', 0.35, 0, 60); this.tone(1500, 0.12, 'square', 0.12, 0.05, 500); break;
+      case 'down': this.tone(400, 0.4, 'triangle', 0.25, 0, 90); this.noise(0.25, 500, 0.3); break;
+      case 'flinch': this.tone(500, 0.08, 'square', 0.1, 0, 250); break;
+      case 'faint': this.tone(600, 0.9, 'sine', 0.25, 0, 90); break;
+      case 'land': this.tone(70, 0.3, 'triangle', 0.5, 0, 35); this.noise(0.25, 300, 0.4); break;
+      case 'poison': this.noise(0.15, 900, 0.14, 0, 2); this.tone(340, 0.12, 'sine', 0.08, 0, 180); break;
+      case 'flame': this.noise(0.2, 1200, 0.14, 0, 0.8); break;
+      case 'click': this.tone(800, 0.06, 'sine', 0.14); break;
+      case 'upgrade': [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.16, i * 0.08)); break;
+      case 'denied': this.tone(200, 0.15, 'square', 0.15, 0, 150); break;
+      case 'questClear': [523, 523, 523, 659, 784, 1046, 784, 1046].forEach((f, i) => this.tone(f, i === 5 ? 0.5 : 0.18, 'triangle', 0.2, i * 0.14)); break;
+      case 'questFail': [392, 370, 349, 311].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.18, i * 0.22)); break;
+      default: break;
+    }
+  }
+  handleEvents(events) {
+    if (!this.ctx || !events) return;
+    for (const e of events) {
+      switch (e.type) {
+        case 'swing': this.sfx(e.weapon === 'great' ? 'swing' : 'swing'); break;
+        case 'playerHitMonster': this.sfx(e.damage >= 60 ? 'heavyHit' : 'hit'); break;
+        case 'arrowHit': this.sfx('arrowHit'); break;
+        case 'shoot': this.sfx('shoot'); break;
+        case 'hurt': this.sfx('hurt'); break;
+        case 'dodge': this.sfx('dodge'); break;
+        case 'justEvade': this.sfx('justEvade'); break;
+        case 'healed': this.sfx('heal'); break;
+        case 'sharpenStart': this.sfx('sharpen'); break;
+        case 'telegraph': this.sfx('telegraph'); break;
+        case 'roar': this.sfx('roar'); break;
+        case 'enrage': this.sfx('enrage'); break;
+        case 'partBreak': this.sfx('breakPart'); break;
+        case 'monsterDown': this.sfx('down'); break;
+        case 'monsterFlinch': this.sfx('flinch'); break;
+        case 'faint': this.sfx('faint'); break;
+        case 'monsterLand': this.sfx('land'); break;
+        case 'poisonPool': this.sfx('poison'); break;
+        case 'attackActive': if (e.attackId === 'flameBreath') this.sfx('flame'); break;
+        case 'questClear': this.sfx('questClear'); break;
+        case 'questFail': this.sfx('questFail'); break;
+        default: break;
+      }
+    }
+  }
+  setBgmMode(mode) {
+    if (mode === this.bgmMode) return;
+    this.bgmMode = mode;
+    this.step = 0;
+    if (this.ctx) this.nextTime = this.ctx.currentTime + 0.06;
+  }
+  // Call every animation frame; schedules notes ahead.
+  updateBgm() {
+    if (!this.ctx || !this.bgmMode) return;
+    const mode = this.bgmMode;
+    if (mode === 'clear' || mode === 'fail') return; // one-shot jingles via sfx
+    const interval = mode === 'camp' ? 0.4 : mode === 'rage' ? 0.19 : 0.235;
+    const now = this.ctx.currentTime;
+    if (this.nextTime < now) this.nextTime = now + 0.05;
+    while (this.nextTime < now + 0.18) {
+      const delay = Math.max(0, this.nextTime - now);
+      this._scheduleStep(mode, delay);
+      this.nextTime += interval;
+      this.step++;
+    }
+  }
+  _scheduleStep(mode, delay) {
+    const s = this.step;
+    if (mode === 'camp') {
+      const mel = [261.6, 329.6, 392, 523.3, 392, 329.6, 293.7, 261.6];
+      const bass = [130.8, 98, 110, 130.8];
+      if (s % 4 === 0) this.tone(bass[(s / 4) % 4 | 0], 1.2, 'sine', 0.12, delay);
+      if (s % 2 === 0) this.tone(mel[(s / 2) % mel.length | 0], 0.5, 'triangle', 0.09, delay);
+    } else if (mode === 'hunt') {
+      const riff = [110, 110, 130.8, 110, 164.8, 110, 146.8, 98];
+      const n = riff[s % riff.length];
+      this.tone(n, 0.16, 'sawtooth', 0.07, delay);
+      if (s % 4 === 0) this.tone(n / 2, 0.5, 'triangle', 0.16, delay);
+      if (s % 2 === 1) this.noise(0.03, 7000, 0.03, delay, 1);
+      if (s % 8 === 4) this.tone(440, 0.2, 'triangle', 0.05, delay);
+    } else if (mode === 'rage') {
+      const riff = [110, 116.5, 110, 155.6, 110, 116.5, 196, 146.8];
+      const n = riff[s % riff.length];
+      this.tone(n, 0.13, 'sawtooth', 0.09, delay);
+      if (s % 2 === 0) this.noise(0.04, 6000, 0.045, delay, 1);
+      if (s % 4 === 0) this.tone(55, 0.4, 'square', 0.12, delay);
+    }
+  }
+}
+
+__exp.SoundEngine = SoundEngine;
+  });
+
+  __def('storage/save.js', function (__exp, __req) {
+// localStorage adapter with in-memory fallback. Never throws.
+const { parseProfile, serializeProfile, createProfile } = __req('game/profile.js');
+const SAVE_KEY = 'hunter2d_save_v1';
+function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: (k) => { map.delete(k); },
+  };
+}
+function defaultStorage() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      const t = '__hunter_probe__';
+      localStorage.setItem(t, '1'); localStorage.removeItem(t);
+      return localStorage;
+    }
+  } catch { /* fall through */ }
+  return createMemoryStorage();
+}
+function saveProfileTo(profile, storage) {
+  try {
+    (storage || defaultStorage()).setItem(SAVE_KEY, serializeProfile(profile));
+    return true;
+  } catch { return false; }
+}
+function loadProfileFrom(storage) {
+  try {
+    const text = (storage || defaultStorage()).getItem(SAVE_KEY);
+    if (!text) return { profile: createProfile(), existed: false };
+    return { profile: parseProfile(text), existed: true };
+  } catch { return { profile: createProfile(), existed: false }; }
+}
+function clearSave(storage) {
+  try { (storage || defaultStorage()).removeItem(SAVE_KEY); return true; } catch { return false; }
+}
+
+__exp.createMemoryStorage = createMemoryStorage;
+__exp.defaultStorage = defaultStorage;
+__exp.saveProfileTo = saveProfileTo;
+__exp.loadProfileFrom = loadProfileFrom;
+__exp.clearSave = clearSave;
+__exp.SAVE_KEY = SAVE_KEY;
+  });
+
+  __def('main.js', function (__exp, __req) {
+// Browser entry point: wires logic (src/game) + render + input + audio + storage.
+// Rendering is 2-layer: #gl-canvas (Three.js WebGL world) behind #hud-canvas
+// (transparent 2D interface). If WebGL / the Three.js CDN is unavailable the
+// game automatically falls back to the original single-canvas 2D renderer (#game).
+// Game logic, input snapshots and update order are identical in both modes.
+const { createGame, startQuest, toCamp, toTitle, togglePause, abandonQuest, updateGame, drainEvents, loadProfileIntoGame, resetProfile, STATES } = __req('game/game.js');
+const { cycleWeapon, cycleRank, upgradeWeapon, upgradeArmor } = __req('game/profile.js');
+const { draw, drawOverlay } = __req('render/renderer.js');
+const { getMenuButtons, findButton } = __req('render/layout.js');
+const { InputAdapter } = __req('input/input.js');
+const { SoundEngine } = __req('audio/sound.js');
+const { loadProfileFrom, saveProfileTo, clearSave, defaultStorage } = __req('storage/save.js');
+const { CAMERA_AZIMUTH_DEG } = __req('render/mapping3d.js');
+
+const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+async function importThree() { return null; }
+function webglAvailable() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+  } catch { return false; }
+}
+// Returns a Renderer3D instance, or null when 3D is unavailable / forced off
+// (?render=2d). Never throws: any failure falls back to the 2D renderer.
+async function tryInit3D() { return null; }
+
+async function boot() {
+  const gameCanvas = document.getElementById('game');
+  const glCanvas = document.getElementById('gl-canvas');
+  const hudCanvas = document.getElementById('hud-canvas');
+  gameCanvas.width = 480; gameCanvas.height = 640;
+  glCanvas.width = 480; glCanvas.height = 640;
+  hudCanvas.width = 480; hudCanvas.height = 640;
+  const ctx2d = gameCanvas.getContext('2d');
+  const hudCtx = hudCanvas.getContext('2d');
+
+  const renderer3d = await tryInit3D(glCanvas);
+  const mode3d = !!renderer3d;
+  if (mode3d) document.body.classList.add('mode-3d');
+  const uiCanvas = mode3d ? hudCanvas : gameCanvas;
+
+  const game = createGame((Date.now() & 0xffffff) || 20261215);
+  const storage = defaultStorage();
+  const loaded = loadProfileFrom(storage);
+  let hasSave = loaded.existed;
+  if (hasSave) loadProfileIntoGame(game, loaded.profile);
+  let confirmNew = false;
+  let confirmTimer = 0;
+
+  const sound = new SoundEngine();
+  const input = new InputAdapter(uiCanvas);
+  // Diagonal 3D camera: rotate movement input so keys/stick stay screen-relative.
+  if (mode3d) input.setScreenAzimuth(CAMERA_AZIMUTH_DEG);
+  input.attach();
+
+  function persist() {
+    if (saveProfileTo(game.profile, storage)) hasSave = true;
+  }
+  function unlockAudio() { sound.unlock(); }
+
+  function handleUiClick(x, y, kind) {
+    unlockAudio();
+    sound.sfx('click');
+    if (game.state === STATES.HUNT) {
+      if (kind === 'pause') { togglePause(game); return; }
+      if (kind === 'mute') { sound.setMuted(!sound.muted); return; }
+      return;
+    }
+    const btn = findButton(getMenuButtons(game.state, game), x, y);
+    if (!btn) return;
+    switch (btn.id) {
+      case 'continue': toCamp(game); break;
+      case 'newGame':
+        if (hasSave && !confirmNew) { confirmNew = true; confirmTimer = 240; sound.sfx('denied'); break; }
+        confirmNew = false;
+        resetProfile(game); clearSave(storage); persist();
+        toCamp(game); break;
+      case 'demo':
+        startQuest(game, 1, { aiMode: true }); break;
+      case 'quest1': case 'quest2': case 'quest3': case 'quest4':
+        startQuest(game, Number(btn.id.slice(5)), { aiMode: false }); break;
+      case 'weapon': cycleWeapon(game.profile); persist(); sound.sfx('click'); break;
+      case 'rank': cycleRank(game.profile); persist(); sound.sfx('click'); break;
+      case 'challenge': game.profile.challengeMode = !game.profile.challengeMode; persist(); sound.sfx('click'); break;
+      case 'upWeapon': {
+        const r = upgradeWeapon(game.profile);
+        sound.sfx(r.ok ? 'upgrade' : 'denied'); if (r.ok) persist();
+        break;
+      }
+      case 'upArmor': {
+        const r = upgradeArmor(game.profile);
+        sound.sfx(r.ok ? 'upgrade' : 'denied'); if (r.ok) persist();
+        break;
+      }
+      case 'mute': sound.setMuted(!sound.muted); break;
+      case 'backTitle': toTitle(game); break;
+      case 'resume': togglePause(game); break;
+      case 'abandon': abandonQuest(game); break;
+      case 'toCamp': toCamp(game); persist(); break;
+      default: break;
+    }
+  }
+
+  function processEvents(events) {
+    sound.handleEvents(events);
+    for (const e of events) {
+      if (e.type === 'questClear' || e.type === 'questFail') {
+        persist();
+        sound.setBgmMode(e.type === 'questClear' ? 'clear' : 'fail');
+      }
+    }
+  }
+
+  function bgmForState() {
+    if (game.state === STATES.HUNT || game.state === STATES.PAUSE) {
+      const m = game.monster;
+      if (m && (m.angry || game.questId === 4)) return 'rage';
+      return 'hunt';
+    }
+    if (game.state === STATES.CAMP || game.state === STATES.TITLE) return 'camp';
+    return null;
+  }
+
+  let last = performance.now();
+  let acc = 0;
+  const STEP = 1000 / 60;
+  let lastSnap = input.getSnapshot();
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    let dt = now - last; last = now;
+    if (dt > 250) dt = 250;
+    acc += dt;
+    let steps = 0;
+    while (acc >= STEP && steps < 5) {
+      acc -= STEP; steps++;
+      for (const c of input.drainUiClicks()) handleUiClick(c.x, c.y, c.kind);
+      const snap = input.getSnapshot();
+      lastSnap = snap;
+      if (snap.mutePressed) sound.setMuted(!sound.muted);
+      if (snap.aiPressed && game.state === STATES.HUNT) {
+        game.aiMode = !game.aiMode; sound.sfx('click');
+      }
+      updateGame(game, snap);
+      processEvents(drainEvents(game));
+      if (confirmTimer > 0) { confirmTimer--; if (confirmTimer <= 0) confirmNew = false; }
+      if (game.state === STATES.TITLE && game.titleIdleFrames > 60 * 25) {
+        startQuest(game, 1, { aiMode: true });
+      }
+    }
+    if (steps >= 5) acc = 0;
+    sound.setBgmMode(bgmForState());
+    sound.updateBgm();
+    const drawOpts = {
+      mode3d,
+      muted: sound.muted,
+      hasSave,
+      confirmNew,
+      pressedButtons: lastSnap.pressedButtons,
+      stick: lastSnap.stick,
+    };
+    if (mode3d) {
+      if (game.state !== STATES.TITLE && game.state !== STATES.CAMP) renderer3d.draw(game);
+      drawOverlay(hudCtx, game, {
+        ...drawOpts,
+        project: (x, y, h) => renderer3d.projectToScreen(x, y, h),
+      });
+    } else {
+      draw(ctx2d, game, drawOpts);
+    }
+  }
+
+  // Menu pointer forwarding: InputAdapter emits uiClicks only for pause/mute,
+  // so translate other pointerdowns on the active UI canvas into clicks.
+  uiCanvas.addEventListener('pointerdown', (e) => {
+    unlockAudio();
+    const r = uiCanvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) * (480 / Math.max(1, r.width));
+    const y = (e.clientY - r.top) * (640 / Math.max(1, r.height));
+    if (game.state !== STATES.HUNT) handleUiClick(x, y, 'menu');
+  });
+
+  window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
+  window.addEventListener('keydown', () => sound.unlock());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && game.state === STATES.HUNT) togglePause(game);
+  });
+  window.addEventListener('blur', () => {
+    if (game.state === STATES.HUNT) togglePause(game);
+  });
+
+  // Test / debugging hooks (used by Playwright checks).
+  window.__HUNTER__ = {
+    game, input, sound, canvas: uiCanvas,
+    mode3d, renderer3d: renderer3d || null,
+    startQuest: (q, opts) => startQuest(game, q, opts),
+    toCamp: () => toCamp(game),
+    toTitle: () => toTitle(game),
+    setAI: (v) => { game.aiMode = !!v; },
+    save: () => persist(),
+  };
+  requestAnimationFrame(frame);
+}
+
+boot();
+
+  });
+
+  __req('main.js');
+})();
+</script>
+</body>
+</html>

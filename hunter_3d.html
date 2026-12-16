@@ -78,7 +78,7 @@ const WEAPONS = {
   },
   dual: {
     id: 'dual', name: '双剣', en: 'DUAL BLADES',
-    speedMul: 1.08, staminaCostPerSwing: 3, sharpPerHit: 4,
+    speedMul: 1.08, staminaCostPerSwing: 3, sharpPerHit: 5,
     range: 82, arc: 2.1,
     damages: [13, 15, 21], flinch: [16, 18, 26],
     startup: 4, active: 6, recovery: 9, cooldown: 13,
@@ -102,7 +102,7 @@ const MONSTERS = {
     zenny: 1200, materials: { '牙素材': 3, '獣皮': 2, '素材': 2 },
     breakBonusZenny: 400, breakMaterials: { '上牙': 1 },
     bodyColor: '#7fae4c', bellyColor: '#cfe3a1', darkColor: '#3f621f', wingColor: '#9ccb6b',
-    scale: 1, attacks: ['bite', 'charge', 'tailspin'],
+    scale: 1, attacks: ['bite', 'charge', 'tailspin'], bestWeapon: 'great', weaponMatchup: { great: 1.25, dual: 1.0, bow: 0.8 },
   },
   venombeak: {
     id: 'venombeak', name: 'ヴェノムビーク', title: '毒吐き鳥竜', field: 'swamp',
@@ -111,7 +111,7 @@ const MONSTERS = {
     zenny: 2200, materials: { '毒袋': 3, '鳥竜皮': 2, '素材': 3 },
     breakBonusZenny: 700, breakMaterials: { '毒腺': 1 },
     bodyColor: '#b06fc0', bellyColor: '#e6c3ee', darkColor: '#6d2f7d', wingColor: '#d9a0e8',
-    scale: 1, attacks: ['pounce', 'poisonFan', 'triplePeck'],
+    scale: 1, attacks: ['pounce', 'poisonFan', 'triplePeck'], bestWeapon: 'bow', weaponMatchup: { great: 0.85, dual: 1.05, bow: 1.25 },
   },
   ignisleus: {
     id: 'ignisleus', name: 'イグニスレウス', title: '空の王者・飛竜', field: 'volcano',
@@ -120,7 +120,7 @@ const MONSTERS = {
     zenny: 3800, materials: { '炎翼': 3, '轟鱗': 3, '素材': 4 },
     breakBonusZenny: 1100, breakMaterials: { '炎尾': 1 },
     bodyColor: '#d96f32', bellyColor: '#ffd9a3', darkColor: '#7a2d12', wingColor: '#ff9d5c',
-    scale: 1.08, attacks: ['flameBreath', 'glide', 'somersault'],
+    scale: 1.08, attacks: ['flameBreath', 'glide', 'somersault'], bestWeapon: 'dual', weaponMatchup: { great: 1.0, dual: 1.25, bow: 0.85 },
   },
   vulgrea: {
     id: 'vulgrea', name: 'バルグレア', title: '滅尽の古龍', field: 'tower',
@@ -129,7 +129,7 @@ const MONSTERS = {
     zenny: 6500, materials: { '滅尽鱗': 4, '古龍角': 2, '素材': 5 },
     breakBonusZenny: 1800, breakMaterials: { '滅尽翼': 1 },
     bodyColor: '#5f6fb8', bellyColor: '#c3cdf5', darkColor: '#232a52', wingColor: '#93a5f0',
-    scale: 1.18, attacks: ['clawCombo', 'roar', 'meteor'],
+    scale: 1.18, attacks: ['clawCombo', 'roar', 'meteor'], bestWeapon: 'great', weaponMatchup: { great: 1.15, dual: 1.15, bow: 0.8 },
   },
 };
 const QUESTS = [
@@ -203,9 +203,22 @@ const FIELD_OBSTACLES = {
 };
 
 // Upgrade costs indexed by current level (1..4 -> next)
-const WEAPON_COST_ZENNY = { 1: 400, 2: 900, 3: 1600, 4: 2600 };
-const ARMOR_COST_ZENNY = { 1: 350, 2: 800, 3: 1400, 4: 2200 };
-function upgradeMaterialCost(level) { return level * 2; } // common 素材 count
+const MAX_EQUIP_LV = 10;
+const WEAPON_COST_ZENNY = {
+  1: 400, 2: 900, 3: 1600, 4: 2600,
+  5: 3800, 6: 5200, 7: 7000, 8: 9200, 9: 12000,
+};
+const ARMOR_COST_ZENNY = {
+  1: 350, 2: 800, 3: 1400, 4: 2200,
+  5: 3200, 6: 4500, 7: 6000, 8: 8000, 9: 10500,
+};
+function upgradeMaterialCost(level) { return level * 2; }
+const RANK_TIERS = {
+  low:  { id: 'low',  label: '下位',     hpMul: 1.0, atkMul: 1.0,  spdMul: 1.0,  teleMul: 1.0,  rewardMul: 1.0, maxLv: 5 },
+  high: { id: 'high', label: '上位 ★',   hpMul: 1.85, atkMul: 1.45, spdMul: 1.18, teleMul: 0.82, rewardMul: 1.9, maxLv: 8 },
+  g:    { id: 'g',    label: 'G級 ★★',  hpMul: 3.0, atkMul: 1.95, spdMul: 1.32, teleMul: 0.68, rewardMul: 3.2, maxLv: 10 },
+};
+const RANK_ORDER = ['low', 'high', 'g'];
 const REWARD_BREAK_ZENNY = 300;
 
 __exp.upgradeMaterialCost = upgradeMaterialCost;
@@ -222,8 +235,11 @@ __exp.MONSTERS = MONSTERS;
 __exp.QUESTS = QUESTS;
 __exp.FIELD_INFO = FIELD_INFO;
 __exp.FIELD_OBSTACLES = FIELD_OBSTACLES;
+__exp.MAX_EQUIP_LV = MAX_EQUIP_LV;
 __exp.WEAPON_COST_ZENNY = WEAPON_COST_ZENNY;
 __exp.ARMOR_COST_ZENNY = ARMOR_COST_ZENNY;
+__exp.RANK_TIERS = RANK_TIERS;
+__exp.RANK_ORDER = RANK_ORDER;
 __exp.REWARD_BREAK_ZENNY = REWARD_BREAK_ZENNY;
   });
 
@@ -320,7 +336,7 @@ __exp.resolveSolidCollisions = resolveSolidCollisions;
 
   __def('game/profile.js', function (__exp, __req) {
 // Profile / progression / save-data logic. Pure, no browser APIs.
-const { WEAPON_COST_ZENNY, ARMOR_COST_ZENNY, upgradeMaterialCost, WEAPON_ORDER } = __req('game/constants.js');
+const { WEAPON_COST_ZENNY, ARMOR_COST_ZENNY, upgradeMaterialCost, WEAPON_ORDER, RANK_TIERS, RANK_ORDER, MAX_EQUIP_LV } = __req('game/constants.js');
 function createProfile() {
   return {
     zenny: 0,
@@ -330,9 +346,19 @@ function createProfile() {
     armorLv: 1,
     cleared: {},
     bestTimes: {},
+    clearedHigh: {},
+    clearedG: {},
+    rankTier: 'low',
+    unlockedRank: 'low',
+    challengeMode: false,
+    hr: 1,
     totalKills: 0,
     createdAtSave: 0,
   };
+}
+function maxEquipLvFor(profile) {
+  const tier = RANK_TIERS[profile && profile.unlockedRank] || RANK_TIERS.low;
+  return tier.maxLv || 5;
 }
 function num(v, dflt, lo, hi) {
   const n = Number(v);
@@ -343,8 +369,14 @@ function sanitizeProfile(raw) {
   const p = createProfile();
   if (!raw || typeof raw !== 'object') return p;
   p.zenny = Math.floor(num(raw.zenny, 0, 0, 99999999));
-  p.weaponLv = Math.floor(num(raw.weaponLv, 1, 1, 5));
-  p.armorLv = Math.floor(num(raw.armorLv, 1, 1, 5));
+  p.unlockedRank = RANK_ORDER.includes(raw.unlockedRank) ? raw.unlockedRank : 'low';
+  p.rankTier = RANK_ORDER.includes(raw.rankTier) ? raw.rankTier : 'low';
+  if (RANK_ORDER.indexOf(p.rankTier) > RANK_ORDER.indexOf(p.unlockedRank)) p.rankTier = p.unlockedRank;
+  p.challengeMode = !!raw.challengeMode;
+  p.hr = Math.floor(num(raw.hr, 1, 1, 999));
+  const maxLv = maxEquipLvFor(p);
+  p.weaponLv = Math.floor(num(raw.weaponLv, 1, 1, maxLv));
+  p.armorLv = Math.floor(num(raw.armorLv, 1, 1, maxLv));
   p.weaponType = WEAPON_ORDER.includes(raw.weaponType) ? raw.weaponType : 'great';
   p.totalKills = Math.floor(num(raw.totalKills, 0, 0, 999999));
   if (raw.materials && typeof raw.materials === 'object') {
@@ -356,6 +388,12 @@ function sanitizeProfile(raw) {
   if (raw.cleared && typeof raw.cleared === 'object') {
     for (let q = 1; q <= 4; q++) if (raw.cleared[q] || raw.cleared[String(q)]) p.cleared[q] = true;
   }
+  if (raw.clearedHigh && typeof raw.clearedHigh === 'object') {
+    for (let q = 1; q <= 4; q++) if (raw.clearedHigh[q] || raw.clearedHigh[String(q)]) p.clearedHigh[q] = true;
+  }
+  if (raw.clearedG && typeof raw.clearedG === 'object') {
+    for (let q = 1; q <= 4; q++) if (raw.clearedG[q] || raw.clearedG[String(q)]) p.clearedG[q] = true;
+  }
   if (raw.bestTimes && typeof raw.bestTimes === 'object') {
     for (let q = 1; q <= 4; q++) {
       const v = raw.bestTimes[q] ?? raw.bestTimes[String(q)];
@@ -365,11 +403,13 @@ function sanitizeProfile(raw) {
   return p;
 }
 function weaponCost(profile) {
-  if (profile.weaponLv >= 5) return null;
+  const maxLv = maxEquipLvFor(profile);
+  if (profile.weaponLv >= maxLv || profile.weaponLv >= MAX_EQUIP_LV) return null;
   return { zenny: WEAPON_COST_ZENNY[profile.weaponLv], materials: { '素材': upgradeMaterialCost(profile.weaponLv) } };
 }
 function armorCost(profile) {
-  if (profile.armorLv >= 5) return null;
+  const maxLv = maxEquipLvFor(profile);
+  if (profile.armorLv >= maxLv || profile.armorLv >= MAX_EQUIP_LV) return null;
   return { zenny: ARMOR_COST_ZENNY[profile.armorLv], materials: { '素材': upgradeMaterialCost(profile.armorLv) } };
 }
 function canAfford(profile, cost) {
@@ -407,6 +447,12 @@ function setWeapon(profile, type) {
   if (WEAPON_ORDER.includes(type)) profile.weaponType = type;
   return profile.weaponType;
 }
+function cycleRank(profile) {
+  const maxIdx = Math.max(0, RANK_ORDER.indexOf(profile.unlockedRank || 'low'));
+  const curIdx = Math.max(0, RANK_ORDER.indexOf(profile.rankTier || 'low'));
+  profile.rankTier = RANK_ORDER[(curIdx + 1) % (maxIdx + 1)];
+  return profile.rankTier;
+}
 function applyRewards(profile, rewards) {
   if (!rewards) return profile;
   profile.zenny += Math.max(0, Math.floor(rewards.zenny || 0));
@@ -414,6 +460,9 @@ function applyRewards(profile, rewards) {
     profile.materials[k] = (profile.materials[k] || 0) + Math.max(0, Math.floor(v));
   }
   if (rewards.questId) {
+    const tier = rewards.rankTier || profile.rankTier || 'low';
+    if (tier === 'g') { profile.clearedG = profile.clearedG || {}; profile.clearedG[rewards.questId] = true; }
+    else if (tier === 'high') { profile.clearedHigh = profile.clearedHigh || {}; profile.clearedHigh[rewards.questId] = true; }
     profile.cleared[rewards.questId] = true;
     const t = rewards.timeSec;
     if (Number.isFinite(t) && t > 0) {
@@ -422,6 +471,13 @@ function applyRewards(profile, rewards) {
     }
   }
   profile.totalKills++;
+  profile.hr = Math.min(999, 1 + profile.totalKills + (profile.unlockedRank === 'high' ? 5 : profile.unlockedRank === 'g' ? 15 : 0));
+  if ([1, 2, 3, 4].every(q => profile.cleared[q]) && profile.unlockedRank === 'low') {
+    profile.unlockedRank = 'high';
+  }
+  if (profile.clearedHigh && [1, 2, 3, 4].every(q => profile.clearedHigh[q]) && profile.unlockedRank !== 'g') {
+    profile.unlockedRank = 'g';
+  }
   return profile;
 }
 function serializeProfile(profile) {
@@ -437,6 +493,7 @@ function maxHpForArmor(profile) { return 100 + (Math.max(1, profile.armorLv) - 1
 function defenseFactor(profile) { return Math.max(0.6, 1 - (Math.max(1, profile.armorLv) - 1) * 0.06); }
 
 __exp.createProfile = createProfile;
+__exp.maxEquipLvFor = maxEquipLvFor;
 __exp.sanitizeProfile = sanitizeProfile;
 __exp.weaponCost = weaponCost;
 __exp.armorCost = armorCost;
@@ -444,6 +501,7 @@ __exp.upgradeWeapon = upgradeWeapon;
 __exp.upgradeArmor = upgradeArmor;
 __exp.cycleWeapon = cycleWeapon;
 __exp.setWeapon = setWeapon;
+__exp.cycleRank = cycleRank;
 __exp.applyRewards = applyRewards;
 __exp.serializeProfile = serializeProfile;
 __exp.parseProfile = parseProfile;
@@ -500,10 +558,10 @@ function sharpnessTier(p) {
   return { name: '赤', mult: 0.75, color: '#ff6b5e' };
 }
 function bowDistanceFactor(d) {
-  if (d >= 170 && d <= 340) return 1.3;
-  if (d < 120) return 0.8;
-  if (d > 460) return 0.75;
-  return 1.0;
+  if (d >= 170 && d <= 300) return 1.3;
+  if (d < 120) return 0.75;
+  if (d > 360) return 0.55;
+  return 0.95;
 }
 function isInvincible(p) {
   return p.iframeTimer > 0 || (p.action && p.action.type === 'dodge' && p.action.timer > p.action.total - DODGE_IFRAMES);
@@ -684,7 +742,8 @@ function updatePlayer(p, input, ctx) {
   if (p.moving || (p.action && p.action.type === 'dodge')) p.walkPhase += 0.18;
 
   // stamina regen (not while charging/dodging)
-  if (!p.charging && !(p.action && p.action.type === 'dodge')) {
+  const bowCooldown = p.weaponType === 'bow' && p.cooldown > 0;
+  if (!p.charging && !bowCooldown && !(p.action && p.action.type === 'dodge')) {
     p.stamina = Math.min(p.maxStamina, p.stamina + 0.55);
   }
 
@@ -773,25 +832,41 @@ __exp.SHARPEN_FRAMES = SHARPEN_FRAMES;
   __def('game/monster.js', function (__exp, __req) {
 // Large monster: AI state machine (idle/move -> telegraph -> active -> recovery),
 // anger, flinch, down, part break. Pure logic via ctx callbacks.
-const { MONSTERS, WORLD_W, WORLD_H } = __req('game/constants.js');
+const { MONSTERS, WORLD_W, WORLD_H, RANK_TIERS } = __req('game/constants.js');
 const { clamp, dist, angleDiff } = __req('game/rng.js');
 const { speedFactorAt, resolveSolidCollisions } = __req('game/obstacles.js');
-function createMonster(monsterId) {
+function createMonster(monsterId, opts = {}) {
   const def = MONSTERS[monsterId];
   if (!def) throw new Error('unknown monster ' + monsterId);
+  const rankTier = opts.rankTier || 'low';
+  const tier = RANK_TIERS[rankTier] || RANK_TIERS.low;
+  const challengeMode = !!opts.challengeMode;
+  const hp = Math.round(def.hp * tier.hpMul);
+  const headHp = Math.round(def.headHp * Math.sqrt(tier.hpMul));
+  const partHp = Math.round(def.partHp * Math.sqrt(tier.hpMul));
   return {
     defId: monsterId, def,
+    rankTier, challengeMode,
+    rankAtkMul: tier.atkMul, rankSpdMul: tier.spdMul, rankTeleMul: tier.teleMul,
     x: WORLD_W / 2, y: WORLD_H / 2 - 120,
+    patrolX: WORLD_W / 2, patrolY: WORLD_H / 2 - 120,
     vx: 0, vy: 0, facing: Math.PI / 2,
-    hp: def.hp, maxHp: def.hp,
+    hp, maxHp: hp,
     state: 'idle', timer: 0, // counts down per state
     attackId: null, dirX: 0, dirY: 1,
     fromX: 0, fromY: 0, toX: 0, toY: 0, leapT: 0,
     angry: false, pendingAnger: false,
-    flinchValue: 0, flinchThreshold: 130,
+    comboUsed: false,
+    searching: !!opts.searching,
+    fleeEnabled: opts.fleeEnabled !== false,
+    fleeTriggered: false,
+    fleeTimer: 0,
+    fleeTarget: null,
+    escaped: false,
+    flinchValue: 0, flinchThreshold: Math.round(130 * Math.sqrt(tier.hpMul)),
     parts: {
-      head: { hp: def.headHp, max: def.headHp, broken: false },
-      part: { hp: def.partHp, max: def.partHp, broken: false, kind: def.partName },
+      head: { hp: headHp, max: headHp, broken: false },
+      part: { hp: partHp, max: partHp, broken: false, kind: def.partName },
     },
     brokenParts: [],
     attackCooldowns: {},
@@ -835,8 +910,9 @@ const ATTACK_DEFS = {
   meteor:      { telegraph: 72, active: 26, recovery: 80, damage: 28, radius: 172, speed: 0, cooldown: 150 },
 };
 
-function angryMul(m) { return m.angry ? 1.2 : 1; }
-function spdMul(m) { return m.angry ? 1.25 : 1; }
+function angryMul(m) { return (m.angry ? 1.2 : 1) * (m.rankAtkMul || 1) * (m.challengeMode ? 1.5 : 1); }
+function spdMul(m) { return (m.angry ? 1.25 : 1) * (m.rankSpdMul || 1); }
+function teleMul(m) { return (m.rankTeleMul || 1) * (m.challengeMode ? 0.85 : 1); }
 
 function aimAt(m, x, y, amt = 1) {
   const want = Math.atan2(y - m.y, x - m.x);
@@ -865,6 +941,8 @@ function chooseAttack(m, player, rng) {
       case 'roar': ok = d < 185; w = 1.6; break;
       case 'meteor': ok = d > 160 && d < 560; w = 3; break;
     }
+    const playerHealing = player && player.action && player.action.type === 'heal';
+    if (playerHealing && ['charge', 'pounce', 'glide', 'meteor', 'poisonFan', 'flameBreath'].includes(id)) w *= 2.5;
     if (ok) { for (let i = 0; i < w * 2; i++) cands.push(id); }
   }
   if (!cands.length) return null;
@@ -879,7 +957,7 @@ function startTelegraph(m, id, player, ctx) {
   const A = ATTACK_DEFS[id];
   m.attackId = id;
   m.state = 'telegraph';
-  m.timer = Math.round(A.telegraph / spdMul(m));
+  m.timer = Math.max(16, Math.round((A.telegraph * teleMul(m)) / spdMul(m)));
   m.activeHitDone = false; m.subSwing = 0; m.subTimer = 0;
   m.dirX = Math.cos(m.facing); m.dirY = Math.sin(m.facing);
   m.fromX = m.x; m.fromY = m.y;
@@ -921,7 +999,8 @@ function getTelegraphInfo(m) {
   if (!m.attackId || (m.state !== 'telegraph' && m.state !== 'active')) return null;
   const A = ATTACK_DEFS[m.attackId];
   const pos = partPositions(m);
-  const progress = m.state === 'telegraph' ? 1 - m.timer / Math.max(1, A.telegraph) : 1;
+  const teleTotal = Math.max(16, Math.round((A.telegraph * teleMul(m)) / spdMul(m)));
+  const progress = m.state === 'telegraph' ? 1 - m.timer / Math.max(1, teleTotal) : 1;
   switch (m.attackId) {
     case 'bite': case 'triplePeck': case 'clawCombo':
       return { kind: 'circle', x: pos.head.x, y: pos.head.y, r: A.radius, progress, attackId: m.attackId, state: m.state };
@@ -958,8 +1037,22 @@ function updateMonster(m, ctx) {
   if (m.spawnFlash > 0) m.spawnFlash--;
   for (const k of Object.keys(m.attackCooldowns)) if (m.attackCooldowns[k] > 0) m.attackCooldowns[k]--;
 
-  if (m.state === 'dead') {
+  if (m.state === 'dead' || m.escaped) {
     if (m.deadTimer > 0) m.deadTimer--;
+    return;
+  }
+  if (m.searching) {
+    m.state = 'move';
+    const t = (m.walkPhase || 0) * 0.25;
+    const tx = (m.patrolX || WORLD_W / 2) + Math.cos(t) * 110;
+    const ty = (m.patrolY || WORLD_H / 2 - 140) + Math.sin(t * 0.7) * 70;
+    aimAt(m, tx, ty, 0.06);
+    const sp = m.def.speed * 0.55;
+    m.x += Math.cos(m.facing) * sp; m.y += Math.sin(m.facing) * sp;
+    m.walkPhase += 0.09;
+    if (ctx.obstacles) resolveSolidCollisions(m, m.def.bodyR * 0.72, ctx.obstacles);
+    m.x = clamp(m.x, m.def.bodyR + 6, WORLD_W - m.def.bodyR - 6);
+    m.y = clamp(m.y, m.def.bodyR + 6, WORLD_H - m.def.bodyR - 6);
     return;
   }
   // pending anger triggers when back to idle-ish states
@@ -993,7 +1086,38 @@ function updateMonster(m, ctx) {
       if (m.timer <= 0) { m.state = 'idle'; m.attackId = null; }
       break;
     }
+    case 'fleeing': {
+      if (!m.fleeTarget) {
+        const corners = [[80, 80], [WORLD_W - 80, 80], [80, WORLD_H - 80], [WORLD_W - 80, WORLD_H - 80]];
+        corners.sort((a, b) => dist(b[0], b[1], player.x, player.y) - dist(a[0], a[1], player.x, player.y));
+        m.fleeTarget = { x: corners[0][0], y: corners[0][1] };
+      }
+      const dFlee = dist(m.x, m.y, m.fleeTarget.x, m.fleeTarget.y);
+      if (dFlee > 45) {
+        aimAt(m, m.fleeTarget.x, m.fleeTarget.y, 0.14);
+        const sp = m.def.speed * 0.85 * (m.rankSpdMul || 1) * groundF;
+        m.x += Math.cos(m.facing) * sp; m.y += Math.sin(m.facing) * sp;
+        m.walkPhase += 0.22;
+      } else {
+        aimAt(m, player.x, player.y, 0.06);
+      }
+      m.fleeTimer--;
+      if (m.fleeTimer <= 0) {
+        m.escaped = true;
+        ctx.events.push({ type: 'monsterEscaped', x: m.x, y: m.y });
+      }
+      break;
+    }
     case 'idle': case 'move': {
+      m.comboUsed = false;
+      if (m.fleeEnabled && !m.fleeTriggered && m.hp > 0 && m.hp <= m.maxHp * 0.22 && (m.rankTier !== 'low' || m.challengeMode || (rng && rng.next() < 0.45))) {
+        m.fleeTriggered = true;
+        m.state = 'fleeing';
+        m.fleeTimer = 1800; // 30 seconds to stop the fleeing monster
+        m.fleeTarget = null;
+        ctx.events.push({ type: 'monsterFlee', x: m.x, y: m.y });
+        break;
+      }
       // face & approach player until in attack range
       aimAt(m, player.x, player.y, 0.08);
       const stopD = (m.def.attacks.includes('bite') || m.def.attacks.includes('clawCombo')) ? 95 : 150;
@@ -1009,7 +1133,7 @@ function updateMonster(m, ctx) {
     }
     case 'telegraph': {
       const id = m.attackId, A = ATTACK_DEFS[id];
-      const total = Math.round(A.telegraph / spdMul(m));
+      const total = Math.max(16, Math.round((A.telegraph * teleMul(m)) / spdMul(m)));
       const elapsed = total - Math.max(0, m.timer);
       const frac = elapsed / Math.max(1, total);
       // tracking attacks keep aiming early, then lock
@@ -1135,7 +1259,22 @@ function updateMonster(m, ctx) {
     }
     case 'recovery': {
       m.timer--;
-      if (m.timer <= 0) { m.state = 'idle'; m.attackId = null; if (m.pendingAnger) { /* handled top */ } }
+      if (m.timer === 1 && !m.comboUsed && (m.angry || m.rankTier !== 'low' || m.challengeMode)) {
+        const rate = m.rankTier === 'g' ? 0.55 : m.rankTier === 'high' ? 0.4 : 0.25;
+        if (rng && rng.next() < rate) {
+          const nextId = chooseAttack(m, player, rng);
+          if (nextId) {
+            m.comboUsed = true;
+            aimAt(m, player.x, player.y, 0.65);
+            startTelegraph(m, nextId, player, ctx);
+            break;
+          }
+        }
+      }
+      if (m.timer <= 0) {
+        if (m.fleeTriggered && m.fleeTimer > 0 && !m.escaped) { m.state = 'fleeing'; m.attackId = null; }
+        else { m.state = 'idle'; m.attackId = null; }
+      }
       break;
     }
     default: { m.state = 'idle'; break; }
@@ -1307,7 +1446,7 @@ function getAIInput(game) {
   }
 
   // 3) Heal / sharpen when safe-ish
-  const monsterBusySafe = m.state === 'down' || m.state === 'flinch' || m.state === 'recovery';
+  const monsterBusySafe = m.state === 'down' || m.state === 'flinch' || m.state === 'recovery' || m.state === 'fleeing';
   if (p.hp <= p.maxHp * 0.5 && p.potions > 0 && mem.healCooldown <= 0 && !(p.action && p.action.type === 'heal')) {
     if (d > 230 || monsterBusySafe || (info && !pointInTelegraph(info, p.x, p.y, 60))) {
       setMove(awayX * (d < 240 ? 1 : 0.3), awayY * (d < 240 ? 1 : 0.3));
@@ -1426,7 +1565,7 @@ __exp.getAIInput = getAIInput;
 
   __def('game/game.js', function (__exp, __req) {
 // Game state machine + quest loop orchestration. Pure logic.
-const { QUESTS, MONSTERS, WORLD_W, WORLD_H, QUEST_TIME_LIMIT, REWARD_BREAK_ZENNY } = __req('game/constants.js');
+const { QUESTS, MONSTERS, WORLD_W, WORLD_H, QUEST_TIME_LIMIT, REWARD_BREAK_ZENNY, RANK_TIERS } = __req('game/constants.js');
 const { RNG, dist, clamp } = __req('game/rng.js');
 const { createProfile, applyRewards, defenseFactor, weaponDamageFactor } = __req('game/profile.js');
 const { createPlayer, updatePlayer, damagePlayer, swingActiveNow, sharpnessTier, bowDistanceFactor } = __req('game/player.js');
@@ -1478,6 +1617,7 @@ function clearHuntEntities(game) {
   game.arrows = []; game.enemyProjectiles = []; game.pools = []; game.shockwaves = [];
   game.effects = []; game.popups = []; game.hitstop = 0; game.shakePower = 0;
   game.fieldObstacles = [];
+  game.tracks = [];
 }
 function startQuest(game, questId, opts = {}) {
   const q = QUESTS.find(x => x.id === Number(questId)) || QUESTS[0];
@@ -1496,12 +1636,27 @@ function startQuest(game, questId, opts = {}) {
   if (opts.weaponLv) { game.player.weaponLv = opts.weaponLv; game.profile.weaponLv = opts.weaponLv; }
   const mdef = MONSTERS[q.monsterId];
   game.fieldObstacles = obstaclesForField(mdef.field);
-  game.monster = createMonster(q.monsterId);
-  game.monster.x = WORLD_W / 2; game.monster.y = WORLD_H / 2 - 140;
+  const rankTier = opts.rankTier || (game.profile && game.profile.rankTier) || 'low';
+  const challengeMode = opts.challengeMode !== undefined ? !!opts.challengeMode : !!(game.profile && game.profile.challengeMode);
+  game.rankTier = rankTier;
+  game.challengeMode = challengeMode;
+  game.huntPhase = 'SEARCH';
+  game.monster = createMonster(q.monsterId, { rankTier, challengeMode, searching: true });
+  const mx = 220 + (game.rng ? game.rng.next() * 520 : 260);
+  const my = 150 + (game.rng ? game.rng.next() * 90 : 40);
+  game.monster.x = mx; game.monster.y = my;
+  game.monster.patrolX = mx; game.monster.patrolY = my;
   game.monster.facing = Math.PI / 2;
-  game.player.x = WORLD_W / 2; game.player.y = WORLD_H / 2 + 190;
+  game.player.x = WORLD_W / 2; game.player.y = 760;
   game.player.facing = -Math.PI / 2;
-  ev(game, { type: 'questStart', questId: q.id, monsterId: q.monsterId });
+  game.tracks = [0.28, 0.54, 0.78].map((t, idx) => ({
+    x: clamp(game.player.x + (mx - game.player.x) * t + (idx % 2 === 0 ? -45 : 45), 60, WORLD_W - 60),
+    y: clamp(game.player.y + (my - game.player.y) * t, 60, WORLD_H - 60),
+    collected: false,
+  }));
+  game.message = '探索中：痕跡を辿って探せ!';
+  game.messageTimer = 90;
+  ev(game, { type: 'questStart', questId: q.id, monsterId: q.monsterId, rankTier, challengeMode });
   return game;
 }
 function togglePause(game) {
@@ -1517,25 +1672,51 @@ function abandonQuest(game) {
 
 function questDef(game) { return QUESTS.find(q => q.id === game.questId); }
 
+function calcGrade(timeSec, faints, brokenCount) {
+  let score = 0;
+  if (timeSec < 60) score += 3;
+  else if (timeSec < 120) score += 2;
+  else score += 1;
+  if (faints === 0) score += 2;
+  else if (faints === 1) score += 1;
+  score += Math.min(2, brokenCount);
+  if (score >= 6) return 'S';
+  if (score >= 4) return 'A';
+  return 'B';
+}
+
 function finishQuest(game, success, reason) {
   const p = game.player, m = game.monster;
   const q = questDef(game);
   const timeSec = game.elapsedFrames / 60;
+  const tier = RANK_TIERS[game.rankTier || 'low'] || RANK_TIERS.low;
+  const chalMul = game.challengeMode ? 1.5 : 1.0;
+  const totalMul = tier.rewardMul * chalMul;
   if (success && q && m && !game.rewardsApplied) {
     const def = m.def;
-    const mats = { ...def.materials };
-    let zenny = def.zenny;
+    const mats = {};
+    for (const [k, v] of Object.entries(def.materials)) mats[k] = Math.max(1, Math.round(v * (tier.id === 'g' ? 2 : tier.id === 'high' ? 1.5 : 1)));
+    let zenny = Math.round(def.zenny * totalMul);
     for (const bp of m.brokenParts) {
-      if (bp === 'head') zenny += REWARD_BREAK_ZENNY;
-      else { zenny += REWARD_BREAK_ZENNY; Object.assign(mats, {}); for (const [k, v] of Object.entries(def.breakMaterials)) mats[k] = (mats[k] || 0) + v; }
+      if (bp === 'head') zenny += Math.round(REWARD_BREAK_ZENNY * totalMul);
+      else { zenny += Math.round(REWARD_BREAK_ZENNY * totalMul); for (const [k, v] of Object.entries(def.breakMaterials)) mats[k] = (mats[k] || 0) + v; }
     }
-    const rewards = { zenny, materials: mats, questId: q.id, timeSec, brokenParts: [...m.brokenParts] };
+    const rewards = { zenny, materials: mats, questId: q.id, rankTier: tier.id, timeSec, brokenParts: [...m.brokenParts] };
     applyRewards(game.profile, rewards);
     game.rewardsApplied = true;
-    game.result = { success: true, questId: q.id, monsterName: def.name, timeSec, timeFrames: game.elapsedFrames, rewards, brokenParts: [...m.brokenParts], faints: p ? p.faints : 0, justEvades: p ? p.justEvadeCount : 0 };
+    const grade = calcGrade(timeSec, p ? p.faints : 0, m.brokenParts.length);
+    game.result = { success: true, questId: q.id, rankLabel: tier.label, grade, monsterName: def.name, timeSec, timeFrames: game.elapsedFrames, rewards, brokenParts: [...m.brokenParts], faints: p ? p.faints : 0, justEvades: p ? p.justEvadeCount : 0 };
     ev(game, { type: 'questClear', rewards });
   } else {
-    game.result = { success: false, questId: game.questId, monsterName: m ? m.def.name : '', timeSec, timeFrames: game.elapsedFrames, reason: reason || 'FAILED', faints: p ? p.faints : 0 };
+    let repelRewards = null;
+    if (reason === 'ESCAPED' && q && m && !game.rewardsApplied) {
+      const firstMat = Object.keys(m.def.materials)[0];
+      repelRewards = { zenny: Math.round(m.def.zenny * 0.3 * totalMul), materials: firstMat ? { [firstMat]: 1, '素材': 1 } : { '素材': 1 } };
+      game.profile.zenny += repelRewards.zenny;
+      for (const [k, v] of Object.entries(repelRewards.materials)) game.profile.materials[k] = (game.profile.materials[k] || 0) + v;
+      game.rewardsApplied = true;
+    }
+    game.result = { success: false, questId: game.questId, rankLabel: tier.label, monsterName: m ? m.def.name : '', timeSec, timeFrames: game.elapsedFrames, reason: reason || 'FAILED', rewards: repelRewards, faints: p ? p.faints : 0 };
     ev(game, { type: 'questFail', reason: game.result.reason });
   }
   game.state = success ? STATES.CLEAR : STATES.FAIL;
@@ -1575,10 +1756,13 @@ function resolvePlayerSwing(game) {
   const hitX = p.x + Math.cos(sw.angle) * Math.min(sw.range * 0.62, Math.max(30, d * 0.7));
   const hitY = p.y + Math.sin(sw.angle) * Math.min(sw.range * 0.62, Math.max(30, d * 0.7));
   void pos;
-  const dmg = Math.round(sw.damage * sw.sharpMult * weaponDamageFactor(game.profile));
+  const matchup = (m.def.weaponMatchup && m.def.weaponMatchup[p.weaponType]) || 1;
+  const dmg = Math.round(sw.damage * sw.sharpMult * weaponDamageFactor(game.profile) * matchup);
   const res = applyDamageToMonster(m, dmg, hitX, hitY, { flinch: sw.flinch }, game.events);
   addPopup(game, m.x + (game.rng ? 0 : 0), m.y - m.def.bodyR - 12, res.damage, res.part === 'head' ? '#ffd95e' : '#ffffff', sw.stage >= 2);
   if (res.part === 'head') addPopup(game, hitX, hitY - 18, '弱点!', '#ffd95e');
+  else if (matchup >= 1.2) addPopup(game, hitX, hitY - 18, '有効!', '#9fe8a9');
+  else if (matchup <= 0.85) addPopup(game, hitX, hitY - 18, '耐性…', '#b8c0d4');
   if (res.broken) { addPopup(game, m.x, m.y - 70, '部位破壊!', '#ff9d5c', true); game.shakePower = Math.max(game.shakePower, 8); }
   if (res.downed) addPopup(game, m.x, m.y - 88, 'ダウン!', '#7deeff', true);
   game.hitstop = Math.max(game.hitstop, p.weaponType === 'great' && sw.stage >= 2 ? 6 : 3);
@@ -1598,7 +1782,8 @@ function updateProjectiles(game) {
       a.life = 0; a.consumed = true;
       const dPM = dist(p.x, p.y, m.x, m.y);
       const df = bowDistanceFactor(dPM);
-      const raw = a.damage * df * weaponDamageFactor(game.profile);
+      const matchup = (m.def.weaponMatchup && m.def.weaponMatchup[p.weaponType]) || 1;
+      const raw = a.damage * df * weaponDamageFactor(game.profile) * matchup;
       const res = applyDamageToMonster(m, raw, a.x, a.y, { flinch: 9 }, game.events);
       addPopup(game, a.x, a.y - 16, res.damage, df > 1.2 ? '#9fe8a9' : '#ffffff', df > 1.2);
       if (df > 1.2) addPopup(game, a.x, a.y - 34, '適正距離!', '#9fe8a9');
@@ -1714,6 +1899,25 @@ function updateGame(game, rawInput) {
 
   resolvePlayerSwing(game);
 
+  if (game.huntPhase === 'SEARCH') {
+    for (const tr of game.tracks || []) {
+      if (!tr.collected && dist(p.x, p.y, tr.x, tr.y) < 38) {
+        tr.collected = true;
+        p.stamina = Math.min(p.maxStamina, p.stamina + 20);
+        addPopup(game, tr.x, tr.y - 20, '痕跡発見!', '#7deeff');
+        ev(game, { type: 'trackFound', x: tr.x, y: tr.y });
+      }
+    }
+    if (dist(p.x, p.y, m.x, m.y) <= 380 || game.elapsedFrames >= 300 || m.hp < m.maxHp || (m.state !== 'idle' && m.state !== 'move')) {
+      game.huntPhase = 'COMBAT';
+      m.searching = false;
+      game.message = `${m.def.name} 発見！`;
+      game.messageTimer = 75;
+      game.shakePower = Math.max(game.shakePower, 5);
+      ev(game, { type: 'monsterFound', x: m.x, y: m.y });
+    }
+  }
+
   updateMonster(m, {
     player: p, rng: game.rng, events: game.events, obstacles: game.fieldObstacles,
     damagePlayer: (dmg, sx, sy, opts) => damagePlayerCtx(game)(dmg, sx, sy, opts),
@@ -1725,6 +1929,13 @@ function updateGame(game, rawInput) {
 
   updateProjectiles(game);
 
+  if (m.escaped) {
+    finishQuest(game, false, 'ESCAPED'); updateFx(game); return;
+  }
+  if (m.state === 'fleeing' && m.fleeTimer % 180 === 179) {
+    game.message = `逃走中！残り${Math.ceil(m.fleeTimer / 60)}秒`;
+    game.messageTimer = 70;
+  }
   if (m.state === 'dead') {
     if (m.deadTimer <= 0) { finishQuest(game, true); updateFx(game); return; }
   }
@@ -1774,12 +1985,14 @@ function getMenuButtons(state, game) {
     btn('newGame', 80, 464, 320, 58, '最初からはじめる');
     btn('demo', 80, 536, 320, 46, 'AIハンターデモを見る');
   } else if (state === 'CAMP') {
-    for (let i = 0; i < 4; i++) btn('quest' + (i + 1), 28, 124 + i * 64, 424, 54, 'QUEST ' + (i + 1));
-    btn('weapon', 28, 392, 140, 52, '武器切替');
-    btn('upWeapon', 176, 392, 148, 52, '武器強化');
-    btn('upArmor', 332, 392, 120, 52, '防具強化');
-    btn('backTitle', 28, 456, 140, 44, 'タイトルへ');
-    btn('mute', 332, 456, 120, 44, '音声 ON/OFF');
+    for (let i = 0; i < 4; i++) btn('quest' + (i + 1), 28, 118 + i * 54, 424, 48, 'QUEST ' + (i + 1));
+    btn('rank', 28, 338, 206, 42, 'ランク切替');
+    btn('challenge', 244, 338, 208, 42, '高難度');
+    btn('weapon', 28, 390, 140, 52, '武器切替');
+    btn('upWeapon', 176, 390, 148, 52, '武器強化');
+    btn('upArmor', 332, 390, 120, 52, '防具強化');
+    btn('backTitle', 28, 452, 140, 44, 'タイトルへ');
+    btn('mute', 332, 452, 120, 44, '音声 ON/OFF');
   } else if (state === 'PAUSE') {
     btn('resume', 100, 252, 280, 56, '再開する');
     btn('abandon', 100, 322, 280, 56, 'クエストを捨てる');
@@ -1981,10 +2194,10 @@ __exp.CAMERA_FOV_DEG = CAMERA_FOV_DEG;
   __def('render/renderer.js', function (__exp, __req) {
 // Canvas renderer: multi-part monsters, telegraphs, fields, HUD, touch UI, menus.
 // All drawing via Canvas2D passed in; no DOM access.
-const { VIEW_W, VIEW_H, WORLD_W, WORLD_H, QUESTS, MONSTERS, FIELD_INFO, WEAPONS, FIELD_OBSTACLES } = __req('game/constants.js');
+const { VIEW_W, VIEW_H, WORLD_W, WORLD_H, QUESTS, MONSTERS, FIELD_INFO, WEAPONS, FIELD_OBSTACLES, RANK_TIERS } = __req('game/constants.js');
 const { getTelegraphInfo, partPositions } = __req('game/monster.js');
 const { sharpnessTier, bowDistanceFactor } = __req('game/player.js');
-const { weaponCost, armorCost } = __req('game/profile.js');
+const { weaponCost, armorCost, maxEquipLvFor } = __req('game/profile.js');
 const { TOUCH_BUTTONS, PAUSE_BTN, MUTE_BTN, STICK_BASE, getMenuButtons } = __req('render/layout.js');
 
 function rr(ctx, x, y, w, h, r) {
@@ -2608,7 +2821,8 @@ function drawHUD(ctx, game, opts) {
   text(ctx, m.def.name, 330, 22, 13, '#fff', 'left');
   bar(ctx, 330, 32, 132, 10, m.hp / m.maxHp, '#ff5e4d', '#c23dff');
   let badge = '';
-  if (m.state === 'down') badge = 'ダウン!';
+  if (m.state === 'fleeing') badge = '逃走中!';
+  else if (m.state === 'down') badge = 'ダウン!';
   else if (m.state === 'flinch') badge = '怯み';
   else if (m.angry) badge = '怒り!';
   else if (m.brokenParts.length) badge = '部位破壊';
@@ -2618,8 +2832,24 @@ function drawHUD(ctx, game, opts) {
     ctx.fill();
     text(ctx, badge, 396, 56, 11, '#fff');
   }
-  const brokenTxt = m.brokenParts.length ? `破壊:${m.brokenParts.map(x => x === 'head' ? '頭' : m.def.partLabel).join('・')}` : '部位破壊なし';
-  text(ctx, brokenTxt, 396, 66, 9, '#ffd98a');
+  const mu = (m.def.weaponMatchup && m.def.weaponMatchup[p.weaponType]) || 1;
+  const muTxt = mu >= 1.2 ? '相性◎' : mu <= 0.85 ? '相性△' : '相性○';
+  const brokenTxt = m.brokenParts.length ? `破壊:${m.brokenParts.map(x => x === 'head' ? '頭' : m.def.partLabel).join('・')}` : muTxt;
+  text(ctx, brokenTxt, 396, 66, 9, mu >= 1.2 ? '#9fe8a9' : mu <= 0.85 ? '#ffb3a8' : '#ffd98a');
+  if (game.huntPhase === 'SEARCH') {
+    const dM = Math.round(Math.hypot(m.x - p.x, m.y - p.y));
+    const ang = Math.atan2(m.y - p.y, m.x - p.x);
+    const dirLbl = ang < -2.35 || ang > 2.35 ? '←' : ang < -0.78 ? '↑' : ang < 0.78 ? '→' : '↓';
+    rr(ctx, VIEW_W / 2 - 96, 102, 192, 24, 12);
+    ctx.fillStyle = 'rgba(20,55,80,0.85)'; ctx.fill();
+    ctx.strokeStyle = '#7deeff'; ctx.lineWidth = 1.5; ctx.stroke();
+    text(ctx, `探索中 ${dirLbl} 約${dM}m`, VIEW_W / 2, 114, 12, '#7deeff');
+  } else if (m.state === 'fleeing' && m.fleeTimer > 0) {
+    rr(ctx, VIEW_W / 2 - 110, 102, 220, 24, 12);
+    ctx.fillStyle = 'rgba(150,35,20,0.9)'; ctx.fill();
+    ctx.strokeStyle = '#ffd23d'; ctx.lineWidth = 1.5; ctx.stroke();
+    text(ctx, `逃走阻止! 残 ${(m.fleeTimer / 60).toFixed(1)}秒`, VIEW_W / 2, 114, 12, '#ffd98a');
+  }
   // pause/mute buttons (drawn, hit-tested via layout)
   for (const [b, lbl] of [[PAUSE_BTN, '❚❚'], [MUTE_BTN, opts.muted ? '♪✕' : '♪']]) {
     rr(ctx, b.x, b.y, b.w, b.h, 7);
@@ -2676,6 +2906,17 @@ function drawHunt(ctx, game, opts) {
   ctx.translate(-camX + shx, -camY + shy);
   drawField(ctx, game, camX, camY);
   drawObstacles(ctx, game, false, game.frame);
+  if (game.huntPhase === 'SEARCH' && game.tracks) {
+    for (const tr of game.tracks) {
+      if (tr.collected) continue;
+      const pulse = 0.7 + Math.sin(game.frame * 0.15) * 0.3;
+      ctx.beginPath(); ctx.arc(tr.x, tr.y, 14, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(125,238,255,${0.25 * pulse})`; ctx.fill();
+      ctx.strokeStyle = '#7deeff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(tr.x, tr.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#d6f9ff'; ctx.fill();
+    }
+  }
   drawTelegraph(ctx, game);
   drawPoolsShocks(ctx, game);
   drawObstacles(ctx, game, true, game.frame);
@@ -2749,38 +2990,48 @@ function drawCamp(ctx, game, opts) {
   text(ctx, '拠点キャンプ', VIEW_W / 2, 34, 30, '#ffe9a8');
   const prof = game.profile;
   const mats = Object.entries(prof.materials).filter(([, v]) => v > 0).map(([k, v]) => `${k}x${v}`).join('  ') || '素材なし';
-  text(ctx, `${prof.zenny} zeny ／ 討伐 ${prof.totalKills}頭`, VIEW_W / 2, 62, 15, '#fff2d5');
+  text(ctx, `HR.${prof.hr || 1} ／ ${prof.zenny} zeny ／ 討伐 ${prof.totalKills}頭`, VIEW_W / 2, 62, 14, '#fff2d5');
   text(ctx, mats, VIEW_W / 2, 84, 12, '#ffcf87', 'center', 'normal');
   text(ctx, `武器[${WEAPONS[prof.weaponType].name} Lv${prof.weaponLv}] 防具 Lv${prof.armorLv} ／ 回復薬はクエスト毎に5個`, VIEW_W / 2, 104, 13, '#dbe4f5', 'center', 'normal');
 
+  const tier = RANK_TIERS[prof.rankTier || 'low'] || RANK_TIERS.low;
+  const maxLv = maxEquipLvFor(prof);
   const buttons = getMenuButtons('CAMP', game);
   for (const b of buttons) {
     if (b.id.startsWith('quest')) {
       const qi = Number(b.id.slice(5)) - 1;
       const q = QUESTS[qi]; const def = MONSTERS[q.monsterId];
-      const cleared = !!prof.cleared[q.id];
+      const clearedMap = tier.id === 'g' ? (prof.clearedG || {}) : tier.id === 'high' ? (prof.clearedHigh || {}) : prof.cleared;
+      const cleared = !!clearedMap[q.id];
       rr(ctx, b.x, b.y, b.w, b.h, 12);
       ctx.fillStyle = cleared ? 'rgba(58,110,52,0.92)' : 'rgba(52,36,22,0.92)'; ctx.fill();
       ctx.strokeStyle = cleared ? '#9fe8a9' : '#ffd98a'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = def.bodyColor;
-      ctx.beginPath(); ctx.arc(b.x + 30, b.y + b.h / 2, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(b.x + 26, b.y + b.h / 2, 15, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = def.darkColor; ctx.lineWidth = 2; ctx.stroke();
-      text(ctx, `${q.name} [${q.fieldLabel}] ${def.name}`, b.x + 56, b.y + 16, 16, '#fff', 'left');
+      text(ctx, `${q.name} [${q.fieldLabel}] ${def.name}`, b.x + 50, b.y + 15, 15, '#fff', 'left');
       const best = prof.bestTimes[q.id] ? ` 最速${prof.bestTimes[q.id]}秒` : '';
-      text(ctx, `${def.title} ／ 推奨:${q.recommended}${best}`, b.x + 56, b.y + 38, 12, '#ffe2a8', 'left', 'normal');
-      if (cleared) text(ctx, '✓', b.x + b.w - 22, b.y + b.h / 2, 22, '#9fe8a9');
+      const bestW = def.bestWeapon ? WEAPONS[def.bestWeapon].name : '大剣';
+      text(ctx, `◎${bestW} ／ 推奨:${q.recommended}${best}`, b.x + 50, b.y + 35, 11, '#ffe2a8', 'left', 'normal');
+      if (cleared) text(ctx, '✓', b.x + b.w - 20, b.y + b.h / 2, 20, '#9fe8a9');
+    } else if (b.id === 'rank') {
+      const unlockTxt = prof.unlockedRank === 'low' ? '全4種制覇で上位解放' : prof.unlockedRank === 'high' ? '上位制覇でG級解放' : 'タップで切替';
+      drawButton(ctx, { ...b, label: `ランク:${tier.label}`, sub: unlockTxt }, {});
+    } else if (b.id === 'challenge') {
+      const on = !!prof.challengeMode;
+      drawButton(ctx, { ...b, label: on ? '高難度: ON' : '高難度: OFF', sub: on ? '被ダメ1.5倍・報酬1.5倍' : '通常バランス' }, {});
     } else if (b.id === 'weapon') {
       drawButton(ctx, { ...b, label: `武器:${WEAPONS[prof.weaponType].name}`, sub: 'タップで切替' }, {});
     } else if (b.id === 'upWeapon') {
       const c = weaponCost(prof);
-      if (!c) drawButton(ctx, { ...b, label: '武器 MAX', sub: `Lv${prof.weaponLv}` }, { disabled: true });
+      if (!c) drawButton(ctx, { ...b, label: '武器 MAX', sub: `Lv${prof.weaponLv}/${maxLv}` }, { disabled: true });
       else {
         const afford = prof.zenny >= c.zenny && (prof.materials['素材'] || 0) >= c.materials['素材'];
         drawButton(ctx, { ...b, label: `武器強化→Lv${prof.weaponLv + 1}`, sub: `${c.zenny}z 素材x${c.materials['素材']}${afford ? '' : ' 不足'}` }, { disabled: !afford });
       }
     } else if (b.id === 'upArmor') {
       const c = armorCost(prof);
-      if (!c) drawButton(ctx, { ...b, label: '防具 MAX', sub: `Lv${prof.armorLv}` }, { disabled: true });
+      if (!c) drawButton(ctx, { ...b, label: '防具 MAX', sub: `Lv${prof.armorLv}/${maxLv}` }, { disabled: true });
       else {
         const afford = prof.zenny >= c.zenny && (prof.materials['素材'] || 0) >= c.materials['素材'];
         drawButton(ctx, { ...b, label: `防具強化→Lv${prof.armorLv + 1}`, sub: `${c.zenny}z 素材x${c.materials['素材']}${afford ? '' : ' 不足'}` }, { disabled: !afford });
@@ -2797,8 +3048,10 @@ function drawResult(ctx, game, success) {
   ctx.fillStyle = success ? 'rgba(16,40,20,0.78)' : 'rgba(40,14,14,0.8)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   const r = game.result || {};
-  text(ctx, success ? 'クエストクリア!' : 'クエスト失敗…', VIEW_W / 2, 120, 40, success ? '#9fe8a9' : '#ff8a7a');
-  text(ctx, `${r.monsterName || ''} 討伐タイム ${r.timeSec ? r.timeSec.toFixed(1) : '0.0'}秒 / 乙${r.faints || 0}回`, VIEW_W / 2, 164, 16, '#fff');
+  const failTitle = r.reason === 'ESCAPED' ? '逃走された…（撃退）' : 'クエスト失敗…';
+  text(ctx, success ? 'クエストクリア!' : failTitle, VIEW_W / 2, 114, success ? 38 : 30, success ? '#9fe8a9' : '#ff8a7a');
+  const gradeTxt = success && r.grade ? ` [${r.rankLabel || '下位'}・評価 ${r.grade}]` : '';
+  text(ctx, `${r.monsterName || ''}${gradeTxt} ${r.timeSec ? r.timeSec.toFixed(1) : '0.0'}秒 / 乙${r.faints || 0}回`, VIEW_W / 2, 158, 14, '#fff');
   rr(ctx, 60, 200, 360, 250, 14);
   ctx.fillStyle = 'rgba(12,16,28,0.85)'; ctx.fill();
   ctx.strokeStyle = success ? '#9fe8a9' : '#ff8a7a'; ctx.lineWidth = 2; ctx.stroke();
@@ -2811,7 +3064,8 @@ function drawResult(ctx, game, success) {
     text(ctx, r.brokenParts && r.brokenParts.length ? `部位破壊ボーナス有 (${r.brokenParts.join('・')})` : '部位破壊ボーナスなし', VIEW_W / 2, y, 14, '#ffcf87', 'center', 'normal'); y += 26;
     text(ctx, `ジャスト回避 ${r.justEvades || 0}回`, VIEW_W / 2, y, 14, '#7deeff', 'center', 'normal');
   } else {
-    text(ctx, r.reason === 'TIME_UP' ? '時間切れになりました' : '3回力尽きました…', VIEW_W / 2, y + 20, 17, '#ffb3a8');
+    const failMsg = r.reason === 'ESCAPED' ? '時間内に逃走を阻止できませんでした' : r.reason === 'TIME_UP' ? '時間切れになりました' : '3回力尽きました…';
+    text(ctx, failMsg, VIEW_W / 2, y + 20, 15, '#ffb3a8');
     text(ctx, '回復薬と回避を駆使して再挑戦!', VIEW_W / 2, y + 54, 14, '#dbe4f5', 'center', 'normal');
     text(ctx, '予兆の外へ出てから後隙を攻撃しよう', VIEW_W / 2, y + 80, 14, '#dbe4f5', 'center', 'normal');
   }
@@ -3940,6 +4194,16 @@ class Renderer3D {
       this.slashPool.push({ g, arc });
     }
     // impact particles (small boxes, pooled)
+    // search tracks (glowing footprints)
+    this.trackPool = [];
+    for (let i = 0; i < 4; i++) {
+      const g = this._poolGroup();
+      const ring = new T.Mesh(new T.RingGeometry(0.45, 0.72, 20), bas('#7deeff', { transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring);
+      const core = new T.Mesh(new T.SphereGeometry(0.24, 10, 8), bas('#d6f9ff', { transparent: true, opacity: 0.85 }));
+      core.position.y = 0.25; g.add(core);
+      this.trackPool.push(g);
+    }
     this.particles = [];
     for (let i = 0; i < 90; i++) {
       const m = new T.Mesh(new T.BoxGeometry(0.11, 0.11, 0.11), bas('#ffffff', { transparent: true, opacity: 1 }));
@@ -4232,6 +4496,7 @@ class Renderer3D {
     for (const p of this.poolPool) p.g.visible = false;
     for (const g of this.shockPool) g.visible = false;
     for (const s of this.slashPool) s.g.visible = false;
+    for (const t of this.trackPool) t.visible = false;
   }
 
   _syncGameplay(game, frame) {
@@ -4258,6 +4523,14 @@ class Renderer3D {
       this.teleRectProg.scale.z = 1 / Math.max(0.2, span);
     } else { this.teleCircle.visible = false; this.teleRect.visible = false; }
 
+    // search tracks
+    this.trackPool.forEach((g, i) => {
+      const tr = game.huntPhase === 'SEARCH' && game.tracks ? game.tracks[i] : null;
+      if (!tr || tr.collected) { g.visible = false; return; }
+      const w = logicalToWorld(tr.x, tr.y);
+      g.position.set(w.x, Math.sin(frame * 0.12 + i) * 0.08, w.z);
+      g.visible = true;
+    });
     // player arrows
     this.arrowPool.forEach((g, i) => {
       const a = game.arrows[i];
@@ -4339,7 +4612,7 @@ __exp.Renderer3D = Renderer3D;
 // game automatically falls back to the original single-canvas 2D renderer (#game).
 // Game logic, input snapshots and update order are identical in both modes.
 const { createGame, startQuest, toCamp, toTitle, togglePause, abandonQuest, updateGame, drainEvents, loadProfileIntoGame, resetProfile, STATES } = __req('game/game.js');
-const { cycleWeapon, upgradeWeapon, upgradeArmor } = __req('game/profile.js');
+const { cycleWeapon, cycleRank, upgradeWeapon, upgradeArmor } = __req('game/profile.js');
 const { draw, drawOverlay } = __req('render/renderer.js');
 const { getMenuButtons, findButton } = __req('render/layout.js');
 const { InputAdapter } = __req('input/input.js');
@@ -4435,6 +4708,8 @@ async function boot() {
       case 'quest1': case 'quest2': case 'quest3': case 'quest4':
         startQuest(game, Number(btn.id.slice(5)), { aiMode: false }); break;
       case 'weapon': cycleWeapon(game.profile); persist(); sound.sfx('click'); break;
+      case 'rank': cycleRank(game.profile); persist(); sound.sfx('click'); break;
+      case 'challenge': game.profile.challengeMode = !game.profile.challengeMode; persist(); sound.sfx('click'); break;
       case 'upWeapon': {
         const r = upgradeWeapon(game.profile);
         sound.sfx(r.ok ? 'upgrade' : 'denied'); if (r.ok) persist();
