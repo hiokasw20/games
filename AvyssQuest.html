@@ -477,6 +477,86 @@
     .key-hint { display: block; }
   }
 
+  /* LANDSCAPE PHONE (short viewport) */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #app {
+      padding: 4px;
+      gap: 4px;
+      grid-template-columns: minmax(0, 1fr) minmax(290px, 48%);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        "map status"
+        "map log"
+        "map pad";
+    }
+    #panel-status {
+      padding: 3px 6px;
+      gap: 2px;
+      font-size: 10px;
+      line-height: 1.15;
+    }
+    .floor-title {
+      font-size: 10.5px;
+    }
+    .sys-btn {
+      padding: 1px 4px;
+      font-size: 9px;
+    }
+    .stats-grid {
+      gap: 1px 6px;
+      font-size: 9.5px;
+    }
+    .equip-line {
+      font-size: 9.5px;
+      gap: 1px 6px;
+    }
+    .bar-track {
+      height: 5px;
+    }
+    #panel-log {
+      min-height: 0;
+      max-height: none;
+      padding: 3px 6px;
+      font-size: 9.5px;
+      line-height: 1.25;
+      justify-content: flex-start;
+    }
+    #panel-pad {
+      padding: 4px 5px;
+      gap: 5px;
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .dpad {
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(3, 30px);
+      gap: 2px;
+    }
+    .dpad .pad-btn {
+      font-size: 13px;
+    }
+    .dpad .pad-btn.diag {
+      font-size: 10px;
+    }
+    .dpad .pad-btn.center-btn {
+      font-size: 9px;
+    }
+    .action-grid {
+      gap: 2px;
+    }
+    .act-btn {
+      font-size: 10px;
+      padding: 3px 2px;
+      gap: 1px;
+    }
+    #btn-bag {
+      font-size: 10px;
+      padding: 4px 5px;
+    }
+    .key-hint {
+      display: none;
+    }
+  }
+
   /* OVERLAYS / MODALS */
   .overlay {
     position: fixed;
