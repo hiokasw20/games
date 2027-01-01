@@ -1,0 +1,4899 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>アビス・クエスト 8bit — 40F ローグライクRPG</title>
+<style>
+  :root {
+    --bg: #000000;
+    --panel-bg: #06060c;
+    --border: #FCFCFC;
+    --danger: #D82800;
+    --danger-bright: #FF4828;
+    --heal: #44E044;
+    --warn: #F8D800;
+    --info: #3CBCFC;
+    --muted: #A0A0A8;
+    --text: #FCFCFC;
+    --btn-bg: #181828;
+    --btn-active: #383860;
+    --btn-border: #FCFCFC;
+    --hp-bg: #301010;
+    --hp-fill: #D82800;
+    --hp-ok: #00A800;
+    --hp-mid: #F8D800;
+    --exp-fill: #3CBCFC;
+    --food-fill: #F87800;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Courier New", Consolas, "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, monospace;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+
+  .pixel {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  .nes-box {
+    background: var(--panel-bg);
+    border: 3px double var(--border);
+    position: relative;
+  }
+
+  body.low-hp .nes-box {
+    animation: danger-border 0.85s steps(2, end) infinite;
+  }
+
+  @keyframes danger-border {
+    0%, 49% { border-color: #FCFCFC; }
+    50%, 100% { border-color: #D82800; }
+  }
+
+  @keyframes blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0.25; }
+  }
+
+  @keyframes title-glow {
+    0%, 100% { text-shadow: 0 2px 0 #881400, 0 0 8px rgba(248, 216, 0, 0.35); }
+    50% { text-shadow: 0 2px 0 #881400, 0 0 16px rgba(248, 120, 0, 0.75); }
+  }
+
+  #app {
+    width: 100%;
+    height: 100dvh;
+    display: grid;
+    gap: 4px;
+    padding: 4px;
+    max-width: 1400px;
+    margin: 0 auto;
+    /* Vertical mobile default */
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "status"
+      "map"
+      "log"
+      "pad";
+  }
+
+  @media (min-width: 768px) {
+    #app {
+      padding: 8px;
+      gap: 8px;
+      grid-template-columns: minmax(320px, 1fr) minmax(360px, 460px);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+        "map status"
+        "map log"
+        "map pad";
+    }
+  }
+
+  /* STATUS */
+  #panel-status {
+    grid-area: status;
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11px;
+    line-height: 1.25;
+  }
+
+  @media (min-width: 768px) {
+    #panel-status {
+      padding: 8px 10px;
+      font-size: 12px;
+      gap: 5px;
+    }
+  }
+
+  .status-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .floor-title {
+    color: var(--warn);
+    font-weight: bold;
+    font-size: 12px;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+
+  .sys-btns {
+    display: flex;
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+
+  .sys-btn {
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 1px solid #808090;
+    padding: 2px 5px;
+    font-size: 10px;
+    font-family: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .sys-btn:hover, .sys-btn:focus-visible { border-color: var(--warn); color: var(--warn); outline: none; }
+  .sys-btn.active { background: #003850; border-color: var(--info); color: var(--info); }
+
+  .bars-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .bar-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+  }
+
+  .bar-track {
+    height: 7px;
+    background: #202028;
+    border: 1px solid #707080;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    transition: width 0.12s linear;
+  }
+
+  .stats-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    font-size: 11px;
+  }
+
+  .stat-val { color: var(--info); font-weight: bold; }
+  .stat-gold { color: var(--warn); font-weight: bold; }
+  .equip-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    font-size: 10.5px;
+    color: #E0E0F0;
+  }
+  .seal-tag {
+    color: #F8D800;
+    font-size: 10px;
+    font-weight: bold;
+  }
+  .status-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    min-height: 0;
+  }
+  .badge {
+    font-size: 9.5px;
+    padding: 1px 4px;
+    border: 1px solid currentColor;
+    font-weight: bold;
+  }
+  .badge-poison { color: #C060FF; }
+  .badge-confuse { color: #F8D800; }
+  .badge-sleep { color: #3CBCFC; }
+  .badge-slow { color: #A0A0B0; }
+  .badge-atk { color: #F87800; }
+  .badge-para { color: #FF88CC; }
+
+  /* MAP */
+  #panel-map {
+    grid-area: map;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 2px;
+    background: #000;
+    min-height: 0;
+  }
+
+  #map-canvas-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
+
+  #game-canvas {
+    display: block;
+    background: #000;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    cursor: pointer;
+  }
+
+  .throw-banner {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(136, 20, 0, 0.92);
+    border: 2px solid var(--warn);
+    color: var(--warn);
+    font-size: 11px;
+    padding: 3px 8px;
+    pointer-events: none;
+    display: none;
+    white-space: nowrap;
+  }
+  .throw-banner.show { display: block; }
+
+  /* LOG */
+  #panel-log {
+    grid-area: log;
+    padding: 5px 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 76px;
+    max-height: 120px;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 1.32;
+  }
+
+  @media (min-width: 768px) {
+    #panel-log {
+      min-height: 0;
+      max-height: none;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+      justify-content: flex-start;
+    }
+  }
+
+  #log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+  }
+
+  .log-line {
+    word-break: break-word;
+  }
+  .log-normal { color: #FCFCFC; }
+  .log-danger { color: #FF6048; }
+  .log-heal { color: #58F058; }
+  .log-warn { color: #F8D800; }
+  .log-info { color: #3CBCFC; }
+
+  /* BAG & PAD */
+  #panel-pad {
+    grid-area: pad;
+    padding: 5px 6px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  @media (min-width: 768px) {
+    #panel-pad {
+      padding: 8px;
+      gap: 10px;
+    }
+  }
+
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 40px);
+    grid-template-rows: repeat(3, 36px);
+    gap: 3px;
+    justify-content: center;
+    align-content: center;
+  }
+
+  @media (min-width: 768px) {
+    .dpad {
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(3, 42px);
+      gap: 4px;
+    }
+  }
+
+  .pad-btn {
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 2px solid #9090A8;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+  }
+  .pad-btn:active { background: var(--btn-active); border-color: var(--warn); }
+  .pad-btn:hover { border-color: var(--text); }
+  .pad-btn.diag { opacity: 0.25; font-size: 11px; border-style: dashed; }
+  body.mode-8dir .pad-btn.diag { opacity: 1; border-style: solid; border-color: var(--info); color: var(--info); }
+  .pad-btn.center-btn { font-size: 10px; border-color: #606078; color: var(--warn); }
+  .pad-btn.dir-active { background: #003850; border-color: var(--info); }
+
+  .actions-col {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .action-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+    flex: 1;
+  }
+
+  .act-btn {
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 2px solid #9090A8;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+    padding: 5px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+  .act-btn:hover { border-color: var(--warn); }
+  .act-btn:active { background: var(--btn-active); }
+  .act-btn.primary { border-color: var(--info); color: var(--info); }
+  .act-btn.stairs-ready { border-color: var(--warn); color: var(--warn); background: #282000; animation: blink 1s steps(2,end) infinite; }
+  .act-btn.throw-active { border-color: #F87800; color: #F87800; background: #2A1200; }
+
+  #btn-bag {
+    background: #102038;
+    border: 2px solid var(--border);
+    color: var(--warn);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: bold;
+    padding: 7px 6px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  #btn-bag:hover { background: #1A3054; border-color: var(--warn); }
+  #btn-bag:active { background: #284870; }
+
+  .key-hint {
+    color: var(--muted);
+    font-size: 9.5px;
+    text-align: right;
+    display: none;
+  }
+  @media (min-width: 768px) {
+    .key-hint { display: block; }
+  }
+
+  /* OVERLAYS / MODALS */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.88);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 10px;
+  }
+  .overlay.show { display: flex; }
+
+  .modal {
+    background: #080814;
+    border: 4px double #FCFCFC;
+    max-width: 560px;
+    width: 100%;
+    max-height: 92dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .modal-head {
+    padding: 8px 12px;
+    border-bottom: 2px solid #FCFCFC;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #101028;
+    gap: 8px;
+  }
+
+  .modal-title {
+    color: var(--warn);
+    font-size: 14px;
+    font-weight: bold;
+  }
+
+  .modal-body {
+    padding: 10px 12px;
+    overflow-y: auto;
+    font-size: 12px;
+    line-height: 1.45;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .modal-foot {
+    padding: 8px 12px;
+    border-top: 2px solid #505068;
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+    background: #0c0c1c;
+  }
+
+  .m-btn {
+    background: #181830;
+    color: #FCFCFC;
+    border: 2px solid #FCFCFC;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+  .m-btn:hover { background: #282850; border-color: var(--warn); color: var(--warn); }
+  .m-btn.gold { border-color: var(--warn); color: var(--warn); }
+  .m-btn.danger { border-color: #FF5040; color: #FF7060; }
+
+  /* TITLE */
+  .title-screen {
+    text-align: center;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 14px;
+  }
+  .title-logo {
+    font-size: 24px;
+    font-weight: bold;
+    color: var(--warn);
+    letter-spacing: 2px;
+    animation: title-glow 2.2s ease-in-out infinite;
+  }
+  .title-sub {
+    font-size: 11px;
+    color: var(--info);
+    letter-spacing: 1px;
+  }
+  .title-hero-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 6px 0;
+  }
+  .seed-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+  .seed-input {
+    background: #000;
+    color: var(--info);
+    border: 1px solid #8080A0;
+    font-family: inherit;
+    font-size: 12px;
+    padding: 3px 6px;
+    width: 110px;
+    text-align: center;
+  }
+  .title-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    max-width: 260px;
+  }
+
+  /* BAG LIST */
+  .bag-list {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+  @media (min-width: 520px) {
+    .bag-list {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .bag-item {
+    background: #101020;
+    border: 1px solid #606080;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .bag-item.equipped {
+    border-color: var(--warn);
+    background: #1c1808;
+  }
+  .bag-item-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .bag-icon {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .bag-name {
+    font-size: 11.5px;
+    font-weight: bold;
+    color: #FCFCFC;
+    flex: 1;
+    min-width: 0;
+    word-break: break-word;
+  }
+  .bag-name.unid { color: #3CBCFC; }
+  .bag-desc {
+    font-size: 10px;
+    color: #B0B0C8;
+    line-height: 1.25;
+  }
+  .bag-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .mini-btn {
+    background: #202038;
+    color: #FCFCFC;
+    border: 1px solid #A0A0C0;
+    font-family: inherit;
+    font-size: 10.5px;
+    padding: 3px 7px;
+    cursor: pointer;
+  }
+  .mini-btn:hover { border-color: var(--warn); color: var(--warn); }
+  .mini-btn.use { border-color: #58F058; color: #58F058; }
+  .mini-btn.throw { border-color: #F87800; color: #F87800; }
+  .mini-btn.drop { border-color: #FF6048; color: #FF7060; }
+
+  /* RECORDS */
+  .rec-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 10.5px;
+  }
+  .rec-table th, .rec-table td {
+    border: 1px solid #404060;
+    padding: 3px 4px;
+    text-align: left;
+  }
+  .rec-table th {
+    background: #141430;
+    color: var(--warn);
+  }
+  .badge-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .ach-badge {
+    border: 1px solid #505068;
+    padding: 3px 6px;
+    font-size: 10.5px;
+    color: #707088;
+  }
+  .ach-badge.unlocked {
+    border-color: var(--warn);
+    color: var(--warn);
+    background: #241C00;
+  }
+
+  /* ENDING */
+  .modal.ending {
+    border-color: var(--warn);
+    box-shadow: 0 0 24px rgba(248, 216, 0, 0.35);
+  }
+  .ending-scroll {
+    text-align: center;
+    font-size: 12px;
+    color: #FCFCFC;
+    line-height: 1.7;
+    padding: 8px;
+    border: 1px dashed #807020;
+    background: #0c0a00;
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- STATUS -->
+  <section id="panel-status" class="nes-box">
+    <div class="status-top">
+      <div id="ui-floor" class="floor-title">1F はじまりの草原 [1周目]</div>
+      <div class="sys-btns">
+        <button id="btn-sound" class="sys-btn" type="button">音:ON</button>
+        <button id="btn-records" class="sys-btn" type="button">記録</button>
+        <button id="btn-save-exit" class="sys-btn" type="button">中断</button>
+        <button id="btn-8dir" class="sys-btn" type="button">4方向</button>
+      </div>
+    </div>
+
+    <div class="bars-row">
+      <div class="bar-wrap">
+        <div class="bar-label"><span>HP</span><span id="ui-hp-text">40/40</span></div>
+        <div class="bar-track"><div id="ui-hp-bar" class="bar-fill" style="width:100%;background:#00A800;"></div></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label"><span>満腹</span><span id="ui-food-text">100/100</span></div>
+        <div class="bar-track"><div id="ui-food-bar" class="bar-fill" style="width:100%;background:#F87800;"></div></div>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-label"><span id="ui-lv-text">Lv.1</span><span id="ui-exp-text">0/18</span></div>
+        <div class="bar-track"><div id="ui-exp-bar" class="bar-fill" style="width:0%;background:#3CBCFC;"></div></div>
+      </div>
+    </div>
+
+    <div class="stats-grid">
+      <span>ATK <b id="ui-atk" class="stat-val">10</b></span>
+      <span>DEF <b id="ui-def" class="stat-val">4</b></span>
+      <span>所持 <b id="ui-gold" class="stat-gold">0G</b></span>
+      <span>T <b id="ui-turn">0</b></span>
+      <span>討伐 <b id="ui-kills">0</b></span>
+      <span style="color:#8888A0;">SEED:<span id="ui-seed">0</span></span>
+    </div>
+
+    <div class="equip-line">
+      <span id="ui-wep">武器: なし</span>
+      <span id="ui-shd">盾: なし</span>
+    </div>
+    <div id="ui-badges" class="status-badges"></div>
+  </section>
+
+  <!-- MAP -->
+  <section id="panel-map" class="nes-box">
+    <div id="map-canvas-wrap">
+      <canvas id="game-canvas" class="pixel" width="288" height="288"></canvas>
+      <div id="throw-banner" class="throw-banner">投擲モード: 方向を選んでください (Esc/再押下で解除)</div>
+    </div>
+  </section>
+
+  <!-- LOG -->
+  <section id="panel-log" class="nes-box">
+    <div id="log-list"></div>
+  </section>
+
+  <!-- BAG & PAD -->
+  <section id="panel-pad" class="nes-box">
+    <div class="dpad" aria-label="方向キー">
+      <button class="pad-btn diag" data-dx="-1" data-dy="-1" type="button" title="左上 (Q)">↖</button>
+      <button class="pad-btn" data-dx="0" data-dy="-1" type="button" title="上 (↑/W)">▲</button>
+      <button class="pad-btn diag" data-dx="1" data-dy="-1" type="button" title="右上 (E)">↗</button>
+      <button class="pad-btn" data-dx="-1" data-dy="0" type="button" title="左 (←/A)">◀</button>
+      <button id="btn-turn-mode" class="pad-btn center-btn" type="button" title="向き変更モード切替">向き</button>
+      <button class="pad-btn" data-dx="1" data-dy="0" type="button" title="右 (→/D)">▶</button>
+      <button class="pad-btn diag" data-dx="-1" data-dy="1" type="button" title="左下 (Z)">↙</button>
+      <button class="pad-btn" data-dx="0" data-dy="1" type="button" title="下 (↓/S)">▼</button>
+      <button class="pad-btn diag" data-dx="1" data-dy="1" type="button" title="右下 (C)">↘</button>
+    </div>
+
+    <div class="actions-col">
+      <div class="action-grid">
+        <button id="btn-fire" class="act-btn primary" type="button" title="射撃 (F)">射撃[F]</button>
+        <button id="btn-foot" class="act-btn" type="button" title="足元/待機 (Space/.)">足元[.]</button>
+        <button id="btn-rest" class="act-btn" type="button" title="休息 (R)">休息[R]</button>
+        <button id="btn-stairs" class="act-btn" type="button" title="階段 (Enter/>)">階段[>]</button>
+      </div>
+      <button id="btn-bag" type="button" title="所持品 (I)">
+        <span>所持品 [I]</span>
+        <span id="ui-bag-count">(0/12)</span>
+      </button>
+      <div class="key-hint">WASD/矢印:移動 QEZC:斜め Shift+方向:向き T:投擲</div>
+    </div>
+  </section>
+</div>
+
+<!-- TITLE OVERLAY -->
+<div id="ov-title" class="overlay show">
+  <div class="modal">
+    <div class="modal-body title-screen">
+      <div class="title-logo">ABYSS QUEST 8bit</div>
+      <div class="title-sub">全8バイオーム × 5周 = 全40階 ローグライクRPG</div>
+      <div class="title-hero-wrap">
+        <canvas id="title-slime" class="pixel" width="48" height="48"></canvas>
+        <canvas id="title-hero" class="pixel" width="64" height="64"></canvas>
+        <canvas id="title-dragon" class="pixel" width="64" height="64"></canvas>
+      </div>
+      <div class="seed-row">
+        <label for="input-seed">シード値 (空欄でランダム):</label>
+        <input id="input-seed" class="seed-input" type="text" maxlength="10" placeholder="例: 12345">
+      </div>
+      <div class="title-btns">
+        <button id="btn-continue" class="m-btn gold" type="button" style="display:none;">続きから再開</button>
+        <button id="btn-new-game" class="m-btn" type="button">冒険を始める</button>
+        <button id="btn-title-records" class="m-btn" type="button">踏破記録・実績</button>
+      </div>
+      <div style="font-size:10px;color:#9090A8;max-width:360px;line-height:1.4;">
+        PC: 矢印/WASD移動・QEZC斜め・I所持品・F射撃・T投擲・R休息・Space足元・Enter階段<br>
+        最深部40Fの真ボス「アビスドラゴン」討伐を目指せ！
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BAG MODAL -->
+<div id="ov-bag" class="overlay">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">所持品 <span id="bag-modal-count">(0/12)</span></div>
+      <button id="btn-bag-close" class="sys-btn" type="button">閉じる [Esc]</button>
+    </div>
+    <div class="modal-body">
+      <div id="bag-mode-note" style="font-size:11px;color:#F8D800;display:none;"></div>
+      <div id="bag-list" class="bag-list"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-bag-close2" class="m-btn" type="button">戻る</button>
+    </div>
+  </div>
+</div>
+
+<!-- SELECT TARGET MODAL (Identify / Synth) -->
+<div id="ov-select" class="overlay">
+  <div class="modal">
+    <div class="modal-head">
+      <div id="sel-title" class="modal-title">対象を選択</div>
+      <button id="btn-sel-cancel" class="sys-btn" type="button">キャンセル</button>
+    </div>
+    <div class="modal-body">
+      <div id="sel-list" class="bag-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SHOP MODAL -->
+<div id="ov-shop" class="overlay">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">行商人の店</div>
+      <span id="shop-gold" style="color:#F8D800;font-weight:bold;font-size:12px;">所持: 0G</span>
+    </div>
+    <div class="modal-body" id="shop-body"></div>
+    <div class="modal-foot">
+      <button id="btn-shop-buy" class="m-btn gold" type="button">購入する</button>
+      <button id="btn-shop-cancel" class="m-btn" type="button">やめる</button>
+    </div>
+  </div>
+</div>
+
+<!-- RECORDS MODAL -->
+<div id="ov-records" class="overlay">
+  <div class="modal">
+    <div class="modal-head">
+      <div class="modal-title">踏破記録・実績バッジ</div>
+      <button id="btn-rec-close" class="sys-btn" type="button">閉じる</button>
+    </div>
+    <div class="modal-body">
+      <div style="color:#3CBCFC;font-weight:bold;">獲得実績</div>
+      <div id="rec-badges" class="badge-grid"></div>
+      <div style="color:#3CBCFC;font-weight:bold;margin-top:6px;">ランキング TOP10</div>
+      <div style="overflow-x:auto;">
+        <table class="rec-table">
+          <thead>
+            <tr><th>#</th><th>結果</th><th>階</th><th>Lv</th><th>討伐</th><th>T</th><th>スコア</th><th>SEED</th></tr>
+          </thead>
+          <tbody id="rec-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button id="btn-rec-close2" class="m-btn" type="button">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- GAMEOVER / ENDING MODAL -->
+<div id="ov-end" class="overlay">
+  <div id="end-modal" class="modal">
+    <div class="modal-head">
+      <div id="end-title" class="modal-title">冒険の終わり</div>
+    </div>
+    <div class="modal-body" id="end-body" style="text-align:center;align-items:center;"></div>
+    <div class="modal-foot" style="justify-content:center;">
+      <button id="btn-end-retry-seed" class="m-btn" type="button">同シード再挑戦</button>
+      <button id="btn-end-title" class="m-btn gold" type="button">タイトルへ</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================
+     1. CONFIG & SEEDED PRNG
+     ========================================================= */
+  const SAVE_KEY = 'abyss_quest_8bit_save_v2';
+  const REC_KEY = 'abyss_quest_8bit_records_v2';
+  const ACH_KEY = 'abyss_quest_8bit_achievements_v2';
+  const SAVE_VERSION = 2;
+
+  const MAP_W = 48;
+  const MAP_H = 36;
+  const VIEW_TILES = 9;
+  const TILE_PX = 16;
+  const SPRITE_SCALE = 2; // 32x32 pre-rendered
+  const RENDER_TILE = TILE_PX * SPRITE_SCALE; // 32px
+  const BASE_CANVAS = VIEW_TILES * RENDER_TILE; // 288px
+  const MAX_BAG = 12;
+  const MAX_FLOORS = 40;
+  const MAX_RANGE = 6;
+  const LOG_MAX = 5;
+
+  const TILE = {
+    WALL: 0,
+    FLOOR: 1,
+    CRACK: 2,   // destructible hidden wall
+    WATER: 3,   // shallow puddle (lightning chains!)
+    SPRING: 4,  // healing spring (1 use)
+    ANVIL: 5,   // smithy anvil (1 use)
+    SPRING_USED: 6,
+    ANVIL_USED: 7
+  };
+
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  let rng = mulberry32(12345);
+  function rand() { return rng(); }
+  function randInt(min, max) { return min + Math.floor(rand() * (max - min + 1)); }
+  function pick(arr) { return arr[Math.floor(rand() * arr.length)]; }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  /* =========================================================
+     2. MASTER NES PALETTE & 16x16 SPRITE ATLAS
+     ========================================================= */
+  const PAL = {
+    '.': null,
+    'k': '#0F0F0F',
+    'd': '#404040',
+    'g': '#808080',
+    'l': '#BCBCBC',
+    'w': '#FCFCFC',
+    'r': '#D82800',
+    'R': '#881400',
+    'o': '#F87800',
+    'y': '#F8D800',
+    'Y': '#C89800',
+    'c': '#88D800',
+    'e': '#00A800',
+    'E': '#005800',
+    'a': '#3CBCFC',
+    'b': '#0058F8',
+    'B': '#002080',
+    'p': '#8840D8',
+    'P': '#481080',
+    'n': '#885000',
+    'N': '#C88020',
+    's': '#F8B878',
+    'S': '#F878A8',
+    't': '#482800',
+    'm': '#008888',
+    'M': '#003850'
+  };
+
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function renderSprite(rows, paletteMap = null, scale = SPRITE_SCALE) {
+    const c = makeCanvas(TILE_PX * scale, TILE_PX * scale);
+    const ctx = c.getContext('2d');
+    for (let y = 0; y < TILE_PX; y++) {
+      const row = rows[y] || '';
+      for (let x = 0; x < TILE_PX; x++) {
+        const ch = row[x] || '.';
+        if (ch === '.') continue;
+        const mapped = (paletteMap && paletteMap[ch]) ? paletteMap[ch] : PAL[ch];
+        if (!mapped) continue;
+        ctx.fillStyle = mapped;
+        ctx.fillRect(x * scale, y * scale, scale, scale);
+      }
+    }
+    return c;
+  }
+
+  /* 16x16 Hero (2 frames: breathing) */
+  const SPR_HERO = [
+    [
+      '.....rrrrrr.....',
+      '....rrrrrrrr....',
+      '...rrwrrrrrrk...',
+      '...kssssssssk...',
+      '...kskwskwskk...',
+      '...kssrssrssk...',
+      '...kssssssssk...',
+      '....kbbbbbbk....',
+      '...kbbbbbbbbk...',
+      '..ksbbyyyybbk...',
+      '..k.kbbbbbbk....',
+      '....kbb..bbk....',
+      '....knn..nnk....',
+      '...ktnnkknntk...',
+      '...kkkk..kkkk...',
+      '................'
+    ],
+    [
+      '................',
+      '.....rrrrrr.....',
+      '....rrrrrrrr....',
+      '...rrwrrrrrrk...',
+      '...kssssssssk...',
+      '...kskwskwskk...',
+      '...kssrssrssk...',
+      '...kssssssssk...',
+      '...kbbbbbbbbk...',
+      '..ksbbyyyybbk...',
+      '..k.kbbbbbbk....',
+      '....kbb..bbk....',
+      '....knn..nnk....',
+      '...ktnnkknntk...',
+      '...kkkk..kkkk...',
+      '................'
+    ]
+  ];
+
+  /* 16x16 Enemies (2 frames each) */
+  const SPR_SLIME = [
+    [
+      '................',
+      '................',
+      '................',
+      '......kkkk......',
+      '....kkaaaakk....',
+      '...kaawaaaakk...',
+      '..kaaawaaaaakk..',
+      '..kaaaaaaaaaak..',
+      '.kaaakwkkwkkaak.',
+      '.kaaaaaaaaaaaak.',
+      '.kaaaarrrraaaak.',
+      '.kbaaaaaaaaaabk.',
+      '..kbbbbbbbbbbk..',
+      '...kkkkkkkkkk...',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '................',
+      '................',
+      '................',
+      '......kkkk......',
+      '....kkaaaakk....',
+      '...kaawaaaakk...',
+      '..kaaawaaaaakk..',
+      '.kaaakwkkwkkaak.',
+      '.kaaaaaaaaaaaak.',
+      'kbaaaarrrraaaabk',
+      'kbbbbbbbbbbbbbbk',
+      '.kkkkkkkkkkkkkk.',
+      '................',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_BAT = [
+    [
+      '................',
+      '.kk..........kk.',
+      'kPPk..kkkk..kPPk',
+      'kppk.kppppk.kppk',
+      'kppkkpprrppkkppk',
+      '.kppppppppppppk.',
+      '..kppkppppkppk..',
+      '...kppppppppk...',
+      '....kpwkkwpk....',
+      '.....kppppk.....',
+      '......k..k......',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '................',
+      '......kkkk......',
+      '.....kppppk.....',
+      '....kpprrppk....',
+      '...kppkppkppk...',
+      '..kppppppppppk..',
+      '.kpppkpwkwkpppk.',
+      'kPPkkpprrppkkPPk',
+      'kppk..kkkk..kppk',
+      '.kk..........kk.',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_MUSHROOM = [
+    [
+      '................',
+      '.....kkkkkk.....',
+      '...kkrrrrrrkk...',
+      '..krwrrwwrrwrk..',
+      '.krrwrrrrrrwrrk.',
+      '.krrrrrwwrrrrrk.',
+      'krrrrwrrrrrwrrrk',
+      'kRRRRRRRRRRRRRRk',
+      '.kkkkkkkkkkkkkk.',
+      '....kssssssk....',
+      '....kskssksk....',
+      '....kssssssk....',
+      '....kssnnssk....',
+      '...kssssssssk...',
+      '...kkkkkkkkkk...',
+      '................'
+    ],
+    [
+      '................',
+      '................',
+      '.....kkkkkk.....',
+      '...kkrrrrrrkk...',
+      '..krwrrwwrrwrk..',
+      '.krrwrrrrrrwrrk.',
+      'krrrrrrwwrrrrrrk',
+      'kRRRRRRRRRRRRRRk',
+      '.kkkkkkkkkkkkkk.',
+      '....kssssssk....',
+      '....kskssksk....',
+      '....kssssssk....',
+      '...ksssnnsssk...',
+      '...kssssssssk...',
+      '...kkkkkkkkkk...',
+      '................'
+    ]
+  ];
+
+  const SPR_GOBLIN = [
+    [
+      '......kkkk......',
+      '....kkeeeekk....',
+      '..kkeekkkkkeep..',
+      '...keekykeekk...',
+      '...keeeeeeeek...',
+      '...keekkkkeek...',
+      '....keeeeeek....',
+      '...kttttttttk...',
+      '..kektNNNNtkek..',
+      '..k.kttttttk.k..',
+      '....ktnnnttk....',
+      '....kee..eek....',
+      '...ktt....ttk...',
+      '...kkk....kkk...',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '......kkkk......',
+      '....kkeeeekk....',
+      '..kkeekkkkkeep..',
+      '...keekykeekk...',
+      '...keeeeeeeek...',
+      '...keekkkkeek...',
+      '...kttttttttk...',
+      '..kektNNNNtkek..',
+      '..k.kttttttk.k..',
+      '....ktnnnttk....',
+      '....kee..eek....',
+      '...ktt....ttk...',
+      '...kkk....kkk...',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_ARCHER = [
+    [
+      '......kkkk...kk.',
+      '....kkeeeek.kNk.',
+      '..kkeekkkkeekNk.',
+      '...keekykeekNwk.',
+      '...keeeeeeeekwk.',
+      '...keekkkkeekNk.',
+      '....keeeeeek.kk.',
+      '...kEttttttEk...',
+      '..kEktNNNNtkEk..',
+      '..k.kEttttEk.k..',
+      '....ktE..Etk....',
+      '....kee..eek....',
+      '...ktt....ttk...',
+      '...kkk....kkk...',
+      '................',
+      '................'
+    ],
+    [
+      '.............kk.',
+      '......kkkk..kNk.',
+      '....kkeeeek.kNk.',
+      '..kkeekkkkeekwk.',
+      '...keekykeekNwk.',
+      '...keeeeeeeekNk.',
+      '...keekkkkeekk..',
+      '...kEttttttEk...',
+      '..kEktNNNNtkEk..',
+      '..k.kEttttEk.k..',
+      '....ktE..Etk....',
+      '....kee..eek....',
+      '...ktt....ttk...',
+      '...kkk....kkk...',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_ACID = [
+    [
+      '................',
+      '................',
+      '......kkkk......',
+      '....kkcccckk....',
+      '...kccwccccek...',
+      '..kcccwcccccek..',
+      '..kcccccccccEk..',
+      '.kccckwkkwkkcek.',
+      '.kcccccccccccek.',
+      '.kcccceeeecceck.',
+      '.kEcccccccccEEk.',
+      '..kEEEEEEEEEEk..',
+      '...kEkk..kkEk...',
+      '...cc......cc...',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '................',
+      '................',
+      '......kkkk......',
+      '....kkcccckk....',
+      '...kccwccccek...',
+      '..kcccwcccccek..',
+      '.kccckwkkwkkcek.',
+      '.kcccccccccccek.',
+      'kEcccceeeecccEEk',
+      'kEEEEEEEEEEEEEEk',
+      '.kEkk.kkkk.kkEk.',
+      '..cc........cc..',
+      '................',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_SNAKE = [
+    [
+      '................',
+      '.......kkkk.....',
+      '......keeeek....',
+      '.....keykeerk...',
+      '.....keeeerrrk..',
+      '......kEeeeek...',
+      '.......kEEek....',
+      '......kcecek....',
+      '....kkeeEEekk...',
+      '...keceEEeceek..',
+      '..kEeeeEEeeeeEk.',
+      '..kEEe....eEEEk.',
+      '...kEEkkkkEEEk..',
+      '....kkkkkkkkk...',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '........kkkk....',
+      '.......keeeek...',
+      '......keykeerk..',
+      '......keeeerrrk.',
+      '.......kEeeeek..',
+      '........kEEek...',
+      '.......kcecek...',
+      '.....kkeeEEekk..',
+      '...kceeeEEeceek.',
+      '..kEeeeEEeeeeEk.',
+      '..kEEe....eEEEk.',
+      '...kEEkkkkEEEk..',
+      '....kkkkkkkkk...',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_IMP = [
+    [
+      '..kk........kk..',
+      '.kRRk.kkkk.kRRk.',
+      '..kRRkrrrrkRRk..',
+      '...krrkykyrrk...',
+      '...krrrrrrrrk...',
+      '....krrwwrrk....',
+      '...kkRRRRRRkk...',
+      '..kRRkyyyykRRk..',
+      '..k.kRRRRRRk.k..',
+      '....krr..rrk..k.',
+      '....krr..rrk.krk',
+      '...kRRk..kRRkk..',
+      '...kkk....kkk...',
+      '................',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '..kk........kk..',
+      '.kRRk.kkkk.kRRk.',
+      '..kRRkrrrrkRRk..',
+      '...krrkykyrrk...',
+      '...krrrrrrrrk...',
+      '....krrwwrrk....',
+      '...kkRRRRRRkk...',
+      '..kRRkyyyykRRk..',
+      '..k.kRRRRRRk.k..',
+      '....krr..rrk.k..',
+      '....krr..rrkkrk.',
+      '...kRRk..kRRk...',
+      '...kkk....kkk...',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_SKELETON = [
+    [
+      '.....kkkkkk.....',
+      '....kwwwwwwk....',
+      '...kwkwwkwkwk...',
+      '...kwkwwkwkwk...',
+      '....kwwwwwwk....',
+      '....kwkwkwkk....',
+      '.....kkkkkk.....',
+      '...kwwwwwwwwk...',
+      '..kw.klwwlk.wk..',
+      '..k..kwwwwk..k..',
+      '.....klwwlk.....',
+      '....kwk..kwk....',
+      '....kwk..kwk....',
+      '...kllk..kllk...',
+      '...kkk....kkk...',
+      '................'
+    ],
+    [
+      '................',
+      '.....kkkkkk.....',
+      '....kwwwwwwk....',
+      '...kwkwwkwkwk...',
+      '...kwkwwkwkwk...',
+      '....kwwwwwwk....',
+      '....kwkwkwkk....',
+      '...kwwwwwwwwk...',
+      '..kw.klwwlk.wk..',
+      '..k..kwwwwk..k..',
+      '.....klwwlk.....',
+      '....kwk..kwk....',
+      '....kwk..kwk....',
+      '...kllk..kllk...',
+      '...kkk....kkk...',
+      '................'
+    ]
+  ];
+
+  const SPR_GHOST = [
+    [
+      '.....kkkkkk.....',
+      '...kkllllllkk...',
+      '..klwwwwwwwwlk..',
+      '..kwkwwkkwwkwk..',
+      '..kwkwwkkwwkwk..',
+      '.kwwwwwwwwwwwwk.',
+      '.kwwwwkwwkwwwwk.',
+      '.kwwwwwkkwwwwwk.',
+      '.klwwwwwwwwwwlk.',
+      '.klwwwwwwwwwwlk.',
+      '.kllwwwwwwwwllk.',
+      '.klkllwwwwllklk.',
+      '..k..klkklk..k..',
+      '................',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '.....kkkkkk.....',
+      '...kkllllllkk...',
+      '..klwwwwwwwwlk..',
+      '..kwkwwkkwwkwk..',
+      '..kwkwwkkwwkwk..',
+      '.kwwwwwwwwwwwwk.',
+      '.kwwwwkwwkwwwwk.',
+      '.kwwwwwkkwwwwwk.',
+      '.klwwwwwwwwwwlk.',
+      '.kllwwwwwwwwllk.',
+      '.k.klkllkklk.k..',
+      '....k..kk..k....',
+      '................',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_MAGE = [
+    [
+      '......kkkk......',
+      '.....kPPPPk.....',
+      '....kPPppPPk....',
+      '..kkPPPPPPPPkk..',
+      '...kPkykkykPk...',
+      '...kPPPPPPPPk...',
+      '..kPPPPPPPPPPk..',
+      '.kPpkppppppkpPk.',
+      '.k.kkpprrppkk.k.',
+      '...kppppppppk...',
+      '...kppPPPPppk...',
+      '..kppppppppppk..',
+      '..kPPPPPPPPPPk..',
+      '..kkkkkkkkkkkk..',
+      '................',
+      '................'
+    ],
+    [
+      '......kkkk..aa..',
+      '.....kPPPPk.aa..',
+      '....kPPppPPk.k..',
+      '..kkPPPPPPPPkk..',
+      '...kPkykkykPk...',
+      '...kPPPPPPPPk...',
+      '..kPPPPPPPPPPk..',
+      '.kPpkppppppkpPk.',
+      '.k.kkpprrppkk.k.',
+      '...kppppppppk...',
+      '...kppPPPPppk...',
+      '..kppppppppppk..',
+      '..kPPPPPPPPPPk..',
+      '..kkkkkkkkkkkk..',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_MINOTAUR = [
+    [
+      '.kk..........kk.',
+      'kwwk.kkkkkk.kwwk',
+      '.kwwktnnnntkwwk.',
+      '..kknnynnnynkk..',
+      '...knnnnnnnnk...',
+      '...knnkllknnk...',
+      '..kttnNNNNnttk..',
+      '.knntnNNNNntnnk.',
+      '.k.ktnNNNNntk.k.',
+      '...kttnnnnntk...',
+      '...ktnn..nntk...',
+      '..kttn....nttk..',
+      '..kttk....kttk..',
+      '..kkk......kkk..',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '.kk..........kk.',
+      'kwwk.kkkkkk.kwwk',
+      '.kwwktnnnntkwwk.',
+      '..kknnynnnynkk..',
+      '...knnnnnnnnk...',
+      '...knnkllknnk...',
+      '.kttnNNNNNNnttk.',
+      '.k.ktnNNNNntk.k.',
+      '...kttnnnnntk...',
+      '...ktnn..nntk...',
+      '..kttn....nttk..',
+      '..kttk....kttk..',
+      '..kkk......kkk..',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_OGRE = [
+    [
+      '....kkkkkkkk....',
+      '...kRRRRRRRRk...',
+      '..kRrrryyrrrRk..',
+      '..krrykrrykrRk..',
+      '..krrrrrrrrrrk..',
+      '..krwrrwwrrwrk..',
+      '.kRRRRRRRRRRRRk.',
+      'kRRkNNNNNNNNkRRk',
+      'kRRkNNttttNNkRRk',
+      '.k.kNNNNNNNNk.k.',
+      '...kNNN..NNNk...',
+      '..kRRR....RRRk..',
+      '..kRRk....kRRk..',
+      '..kkk......kkk..',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '....kkkkkkkk....',
+      '...kRRRRRRRRk...',
+      '..kRrrryyrrrRk..',
+      '..krrykrrykrRk..',
+      '..krrrrrrrrrrk..',
+      '..krwrrwwrrwrk..',
+      'kRRkNNNNNNNNkRRk',
+      'kRRkNNttttNNkRRk',
+      '.k.kNNNNNNNNk.k.',
+      '...kNNN..NNNk...',
+      '..kRRR....RRRk..',
+      '..kRRk....kRRk..',
+      '..kkk......kkk..',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_LIZARD = [
+    [
+      '.....kkkkkk.....',
+      '...kkooooookk...',
+      '..koorrrrryook..',
+      '..koryrkykrook..',
+      '..koorrrrrrook..',
+      '...krrroorrrk...',
+      '..kRRrooooorRk..',
+      '.koRryyyyyyrRok.',
+      '.k.krrroorrrk.k.',
+      '...krrR..Rrrk.k.',
+      '..kRRr....rRRkk.',
+      '..kRRk....kRRk..',
+      '..kkk......kkk..',
+      '................',
+      '................',
+      '................'
+    ],
+    [
+      '................',
+      '.....kkkkkk.....',
+      '...kkooooookk...',
+      '..koorrrrryook..',
+      '..koryrkykrook..',
+      '..koorrrrrrook..',
+      '...krrroorrrk...',
+      '.koRryyyyyyrRok.',
+      '.k.krrroorrrk.k.',
+      '...krrR..Rrrk...',
+      '..kRRr....rRRkk.',
+      '..kRRk....kRRk..',
+      '..kkk......kkk..',
+      '................',
+      '................',
+      '................'
+    ]
+  ];
+
+  const SPR_DRAGON = [
+    [
+      '.kk...kkkk...kk.',
+      'kRrk.kRRRRk.krRk',
+      'krrkkRrrrrRkkrkk',
+      '.krrkRykykRkrrk.',
+      '..krrRRRRRRrrk..',
+      '.kRRRRroorRRRk..',
+      'kRRRRryyyyrRRRRk',
+      'kRrkRryyyyrRkRrk',
+      'k.k.kRRooRRk.k.k',
+      '....kRRRRRRk....',
+      '...kRRr..rRRk...',
+      '..kRRR....RRRk..',
+      '..kRRk.kk.kRRk..',
+      '.kRRk.kRRk.kRRk.',
+      '.kkk..kkkk..kkk.',
+      '................'
+    ],
+    [
+      'kRrk..kkkk..krRk',
+      'krrk.kRRRRk.krrk',
+      '.krkkRrrrrRkkrr.',
+      '..krrRykykRrrk..',
+      '..krrRRRRRRrrk..',
+      '.kRRRRroorRRRk..',
+      'kRRRRryyyyrRRRRk',
+      'kRrkRryyyyrRkRrk',
+      'k.k.kRRooRRk.k.k',
+      '....kRRRRRRk....',
+      '...kRRr..rRRk...',
+      '..kRRR....RRRk..',
+      '..kRRk.kk.kRRk..',
+      '.kRRk.kRRk.kRRk.',
+      '.kkk..kkkk..kkk.',
+      '................'
+    ]
+  ];
+
+  /* 16x16 Items & Tiles */
+  const SPR_ITEM = {
+    potion: [
+      '................',
+      '......kkkk......',
+      '.....kNNNNk.....',
+      '......kwwk......',
+      '......kwwk......',
+      '.....kwaawk.....',
+      '....kwaaaawk....',
+      '...kwaaRRaawk...',
+      '...karRRRRrak...',
+      '..karrRRRRrrak..',
+      '..karrrrrrrrak..',
+      '..karrRRRRrrak..',
+      '...krrrrrrrrk...',
+      '....kkkkkkkk....',
+      '................',
+      '................'
+    ],
+    bread: [
+      '................',
+      '................',
+      '................',
+      '.....kkkkkk.....',
+      '...kkNNNNNNkk...',
+      '..kNNyyyyyyNNk..',
+      '.kNyNNyNNyNNyNk.',
+      '.kNNNNNNNNNNNNk.',
+      'kNNNNNNNNNNNNNNk',
+      'kNNnnnnnnnnnnNNk',
+      '.knnnnnnnnnnnnk.',
+      '..kkkkkkkkkkkk..',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    meat: [
+      '................',
+      '................',
+      '....kkkkkk......',
+      '...kRRRRRRkk....',
+      '..kRrrrrrrRRk...',
+      '..kRrrwrrrRRk...',
+      '..kRrrrrrrRRkk..',
+      '...kRRRRRRRRwwk.',
+      '....kkkkkkkk.kwk',
+      '.............kwk',
+      '.............kk.',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    arrow: [
+      '................',
+      '...........kkk..',
+      '..........kllk..',
+      '.........klllk..',
+      '........kNkkk...',
+      '.......kNk......',
+      '......kNk.......',
+      '.....kNk........',
+      '....kNk.........',
+      '...kNk..........',
+      '..kwwk..........',
+      '.kwwrk..........',
+      '.krrk...........',
+      '..kk............',
+      '................',
+      '................'
+    ],
+    stone: [
+      '................',
+      '................',
+      '................',
+      '......kkkk......',
+      '....kkggggkk....',
+      '...kglwgggggk...',
+      '..kgglgggggggk..',
+      '..kggggggggddk..',
+      '..kgggggggdddk..',
+      '...kgggdddddk...',
+      '....kddddddk....',
+      '.....kkkkkk.....',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    staff: [
+      '................',
+      '..........kkkk..',
+      '.........kaaaak.',
+      '.........kawawk.',
+      '.........kaaaak.',
+      '........kNkkkk..',
+      '.......kNk......',
+      '......kNk.......',
+      '.....kNk........',
+      '....kNk.........',
+      '...kNk..........',
+      '..kNk...........',
+      '.kNk............',
+      '.kk.............',
+      '................',
+      '................'
+    ],
+    scroll: [
+      '................',
+      '....kkkkkkkkkk..',
+      '...kNNNNNNNNNNk.',
+      '...kwwwwwwwwwwk.',
+      '...kwddddddddwk.',
+      '...kwwwwwwwwwwk.',
+      '...kwddrrddddwk.',
+      '...kwwwwwwwwwwk.',
+      '...kwdddddddwkk.',
+      '...kwwwwwwwwk...',
+      '..kNNNNNNNNNNk..',
+      '..kNnnnnnnnnNk..',
+      '...kkkkkkkkkk...',
+      '................',
+      '................',
+      '................'
+    ],
+    herb: [
+      '................',
+      '................',
+      '.......kk.......',
+      '......keek..kk..',
+      '..kk.keccekkeek.',
+      '.keeekecckecck..',
+      '.kecceekkecek...',
+      '..keeeekeeek....',
+      '....kEEEEEk.....',
+      '......kEk.......',
+      '......kEk.......',
+      '......kEk.......',
+      '.....kEEk.......',
+      '.....kkkk.......',
+      '................',
+      '................'
+    ],
+    sword: [
+      '................',
+      '............kk..',
+      '...........kwwk.',
+      '..........kllwk.',
+      '.........kllwk..',
+      '........kllwk...',
+      '.......kllwk....',
+      '......kllwk.....',
+      '.....kllwk......',
+      '...kklyyk.......',
+      '..kyyyk.........',
+      '...kNnk.........',
+      '..kNnk..........',
+      '.kNnk...........',
+      '.kkk............',
+      '................'
+    ],
+    shield: [
+      '................',
+      '...kkkkkkkkkk...',
+      '..kYYYYYYYYYYk..',
+      '..kYbbbbbbbbYk..',
+      '..kYbbwwwwbbYk..',
+      '..kYbbwbbwbbYk..',
+      '..kYbbwwwwbbYk..',
+      '..kYbbbbbbbbYk..',
+      '...kYbbbbbbYk...',
+      '...kYbbbbbbYk...',
+      '....kYbbbbYk....',
+      '.....kYbbYk.....',
+      '......kYYk......',
+      '.......kk.......',
+      '................',
+      '................'
+    ],
+    gold: [
+      '................',
+      '................',
+      '................',
+      '.....kkkkkk.....',
+      '...kkyyyyyykk...',
+      '..kyyywyyyyyyk..',
+      '..kyywyYYyyyYk..',
+      '..kyyyYyyyYYyk..',
+      '..kyyyyyyYYYyk..',
+      '...kYYYYYYYYk...',
+      '....kkkkkkkk....',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    stairs: [
+      'kkkkkkkkkkkkkkkk',
+      'kddddddddddggggk',
+      'kdgggggggggllllk',
+      'kddkkkkkkkkklllk',
+      'kddkgggggggggggk',
+      'kddkdllllllllllk',
+      'kddkddkkkkkkkkkk',
+      'kddkddkddddddddk',
+      'kddkddkdaaaaaaak',
+      'kddkddkdawaaaawk',
+      'kddkddkdaaaaaaak',
+      'kddkddkddddddddk',
+      'kddkddkkkkkkkkkk',
+      'kggggggggggggggk',
+      'kllllllllllllllk',
+      'kkkkkkkkkkkkkkkk'
+    ],
+    trap: [
+      '................',
+      '................',
+      '....kk....kk....',
+      '...kllk..kllk...',
+      '...krwk..krwk...',
+      '..kkrrkkkkrrkk..',
+      '.kddddddddddddk.',
+      '.kdggggggggggdk.',
+      '.kddddddddddddk.',
+      '..kk..kkkk..kk..',
+      '...k..kllk..k...',
+      '...k..krwk..k...',
+      '......kkkk......',
+      '................',
+      '................',
+      '................'
+    ],
+    trap_mine: [
+      '................',
+      '................',
+      '......oooo......',
+      '.....okkkko.....',
+      '....kddrrddk....',
+      '...kddrwwrddk...',
+      '...kddrrrrddk...',
+      '...kddddddddk...',
+      '....kddddddk....',
+      '.....kkkkkk.....',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    spring: [
+      '................',
+      '....kkkkkkkk....',
+      '..kkaaaaaaaakk..',
+      '.kaawaaaaawaawk.',
+      '.kaaaaawaawaaak.',
+      'kbaaaaaaaaaaaabk',
+      'kbaawaawaaawaabk',
+      'kbaaaaaaaaaaaabk',
+      'kbbbbawaawabbbbk',
+      '.kbbbbbbbbbbbbk.',
+      '.kMMMMMMMMMMMMk.',
+      '..kkkkkkkkkkkk..',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    anvil: [
+      '................',
+      '................',
+      '................',
+      '..kkkkkkkkkkkk..',
+      '.kllllllllllllk.',
+      '.kggggggggggggk.',
+      '..kkddddddddkk..',
+      '....kddddddk....',
+      '....kddddddk....',
+      '...kddddddddk...',
+      '..kggggggggggk..',
+      '..kkkkkkkkkkkk..',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    shopkeeper: [
+      '.....kkkkkk.....',
+      '....kYYYYYYk....',
+      '...kssssssssk...',
+      '...kskwskwskk...',
+      '...kssssssssk...',
+      '...kwwwwwsssk...',
+      '...kwwwwwwwwk...',
+      '..kpeeeeeeeppk..',
+      '..kpeeyyyyeppk..',
+      '..k.keeeeeek.k..',
+      '....kee..eek....',
+      '...ktnn..nntk...',
+      '...kkkk..kkkk...',
+      '................',
+      '................',
+      '................'
+    ]
+  };
+
+  /* =========================================================
+     3. ENTITY DATA TABLES (8 BIOMES, 15 MONSTERS, 22 ITEMS)
+     ========================================================= */
+  const BIOMES = [
+    {
+      id: 0, name: 'はじまりの草原', dark: false, bgm: 'field', particle: 'leaf',
+      floorBase: '#206820', floorAlt: '#2C8028', floorSpeck: '#58B838',
+      wallTop: '#004010', wallFront: '#185818', wallBrick: '#0C380C', wallEdge: '#58C040',
+      waterBase: '#0058F8', waterAlt: '#3CBCFC', pColor: '#88D800'
+    },
+    {
+      id: 1, name: '迷いの森', dark: false, bgm: 'field', particle: 'leaf',
+      floorBase: '#184C24', floorAlt: '#22602E', floorSpeck: '#489038',
+      wallTop: '#1C2E14', wallFront: '#483018', wallBrick: '#2C1C0C', wallEdge: '#68A840',
+      waterBase: '#0048A0', waterAlt: '#38A0E8', pColor: '#00A800'
+    },
+    {
+      id: 2, name: '灼熱の砂漠', dark: false, bgm: 'field', particle: 'sand',
+      floorBase: '#C88020', floorAlt: '#D89838', floorSpeck: '#F8D878',
+      wallTop: '#784810', wallFront: '#A06018', wallBrick: '#603408', wallEdge: '#F8C860',
+      waterBase: '#008888', waterAlt: '#3CBCFC', pColor: '#F8D878'
+    },
+    {
+      id: 3, name: '潮風の海辺', dark: false, bgm: 'field', particle: 'splash',
+      floorBase: '#C0A868', floorAlt: '#D8C080', floorSpeck: '#FCFCFC',
+      wallTop: '#284870', wallFront: '#407098', wallBrick: '#203850', wallEdge: '#80D8FC',
+      waterBase: '#0048C8', waterAlt: '#3CBCFC', pColor: '#80E8FF'
+    },
+    {
+      id: 4, name: '廃墟の街', dark: true, bgm: 'dungeon', particle: 'dust',
+      floorBase: '#505058', floorAlt: '#60606A', floorSpeck: '#888894',
+      wallTop: '#202028', wallFront: '#3C3C48', wallBrick: '#24242E', wallEdge: '#9090A0',
+      waterBase: '#184068', waterAlt: '#4078A8', pColor: '#B0B0C0'
+    },
+    {
+      id: 5, name: '古城の地下室', dark: true, bgm: 'dungeon', particle: 'dust',
+      floorBase: '#383048', floorAlt: '#483C5C', floorSpeck: '#706088',
+      wallTop: '#181420', wallFront: '#302840', wallBrick: '#1A1426', wallEdge: '#8878B0',
+      waterBase: '#103060', waterAlt: '#3068A0', pColor: '#A088D8'
+    },
+    {
+      id: 6, name: '水晶の洞窟', dark: true, bgm: 'dungeon', particle: 'crystal',
+      floorBase: '#183850', floorAlt: '#244C6C', floorSpeck: '#3CBCFC',
+      wallTop: '#0C1C30', wallFront: '#204878', wallBrick: '#102848', wallEdge: '#80E8FF',
+      waterBase: '#0058A8', waterAlt: '#70E8FF', pColor: '#3CBCFC'
+    },
+    {
+      id: 7, name: 'マグマの洞窟', dark: true, bgm: 'boss', particle: 'ember',
+      floorBase: '#381C18', floorAlt: '#4C241E', floorSpeck: '#A03810',
+      wallTop: '#1C0C0C', wallFront: '#581C14', wallBrick: '#280C08', wallEdge: '#F87800',
+      waterBase: '#D82800', waterAlt: '#F8D800', pColor: '#F87800'
+    }
+  ];
+
+  const LOOP_NAMES = ['1周目:表層', '2周目:深層', '3周目:魔境', '4周目:奈落', '5周目:終焉'];
+
+  const LOOP_PALETTES = [
+    null,
+    { 'a': '#88D800', 'b': '#005800', 'e': '#3CBCFC', 'E': '#002080', 'r': '#F87800', 'R': '#883800' },
+    { 'a': '#F878A8', 'b': '#881448', 'e': '#F8D800', 'E': '#885000', 'r': '#8840D8', 'R': '#481080' },
+    { 'a': '#F8D800', 'b': '#885000', 'e': '#F87800', 'E': '#881400', 'r': '#3CBCFC', 'R': '#002080' },
+    { 'a': '#8840D8', 'b': '#300850', 'e': '#F878A8', 'E': '#881448', 'r': '#F8D800', 'R': '#881400' }
+  ];
+
+  // 15 Monster types
+  const MONSTER_DEFS = [
+    { id: 'slime',    name: 'スライム',           biomes: [0,1], hp: 14, atk: 6,  def: 1, exp: 7,  gold: 5,  spr: SPR_SLIME },
+    { id: 'bat',      name: '大コウモリ',         biomes: [0,1,2], hp: 12, atk: 7,  def: 1, exp: 9,  gold: 6,  spr: SPR_BAT, doubleChance: 0.25 },
+    { id: 'mushroom', name: 'キノコ胞子',         biomes: [0,1,2,3], hp: 18, atk: 6,  def: 2, exp: 11, gold: 8,  spr: SPR_MUSHROOM, sleepChance: 0.22 },
+    { id: 'goblin',   name: 'ゴブリン',           biomes: [1,2,3], hp: 22, atk: 9,  def: 3, exp: 14, gold: 10, spr: SPR_GOBLIN },
+    { id: 'archer',   name: 'ゴブリンアーチャー', biomes: [1,2,3,4], hp: 18, atk: 9,  def: 2, exp: 16, gold: 12, spr: SPR_ARCHER, ranged: 'arrow', range: 4 },
+    { id: 'acid',     name: 'アシッドスライム',   biomes: [1,2,3,4,5], hp: 24, atk: 8,  def: 3, exp: 17, gold: 13, spr: SPR_ACID, acidChance: 0.22 },
+    { id: 'snake',    name: 'ポイズンスネーク',   biomes: [2,3,4], hp: 20, atk: 10, def: 2, exp: 18, gold: 14, spr: SPR_SNAKE, ranged: 'poison', range: 3 },
+    { id: 'imp',      name: '泥棒インプ',         biomes: [2,3,4,5], hp: 20, atk: 8,  def: 3, exp: 20, gold: 22, spr: SPR_IMP, thief: true },
+    { id: 'skeleton', name: 'スケルトン',         biomes: [3,4,5], hp: 30, atk: 12, def: 6, exp: 24, gold: 18, spr: SPR_SKELETON },
+    { id: 'ghost',    name: 'ゴースト',           biomes: [3,4,5,6], hp: 26, atk: 13, def: 3, exp: 26, gold: 18, spr: SPR_GHOST, wallPass: true },
+    { id: 'mage',     name: 'ダークメイジ',       biomes: [4,5,6], hp: 25, atk: 14, def: 3, exp: 28, gold: 22, spr: SPR_MAGE, ranged: 'magic', range: 4 },
+    { id: 'minotaur', name: 'ミノタウロス',       biomes: [4,5,6,7], hp: 42, atk: 17, def: 6, exp: 34, gold: 26, spr: SPR_MINOTAUR, knockback: 2 },
+    { id: 'ogre',     name: 'オーガ',             biomes: [5,6,7], hp: 50, atk: 20, def: 7, exp: 38, gold: 30, spr: SPR_OGRE, heavyTelegraph: true },
+    { id: 'lizard',   name: 'フレイムリザード',   biomes: [6,7], hp: 44, atk: 19, def: 6, exp: 42, gold: 34, spr: SPR_LIZARD, ranged: 'fire', range: 4 },
+    { id: 'dragon',   name: 'レッドドラゴン',     biomes: [], boss: true, hp: 135, atk: 24, def: 9, exp: 160, gold: 180, spr: SPR_DRAGON, ranged: 'breath', range: 5 }
+  ];
+
+  // Weapon & Shield tiers (5 loops)
+  const WEAPON_TIERS = [
+    { name: '鉄の剣', base: 4, value: 60 },
+    { name: '鋼の剣', base: 9, value: 140 },
+    { name: 'ミスリルソード', base: 16, value: 260 },
+    { name: 'ドラゴンスレイヤー', base: 25, value: 420 },
+    { name: 'エクスカリバー', base: 36, value: 650 }
+  ];
+  const SHIELD_TIERS = [
+    { name: '木の盾', base: 2, value: 50 },
+    { name: '鉄の盾', base: 6, value: 120 },
+    { name: 'ミスリルシールド', base: 11, value: 230 },
+    { name: 'ドラゴンシールド', base: 18, value: 380 },
+    { name: 'イージスの盾', base: 27, value: 600 }
+  ];
+
+  const WEP_SEALS = [
+    { id: 'dragon', tag: '[竜]', desc: '竜特効×1.5' },
+    { id: 'drain',  tag: '[吸]', desc: '与ダメ10%回復' },
+    { id: 'flame',  tag: '[炎]', desc: '20%火傷追加ダメ' },
+    { id: 'crit',   tag: '[会]', desc: 'クリ率+12%' }
+  ];
+  const SHD_SEALS = [
+    { id: 'rust',    tag: '[錆]', desc: '酸/錆び無効' },
+    { id: 'belly',   tag: '[腹]', desc: '満腹度減り半減' },
+    { id: 'reflect', tag: '[反]', desc: '飛び武器25%反射' },
+    { id: 'poison',  tag: '[毒]', desc: '毒耐性' }
+  ];
+
+  // All 22 item kinds
+  const ITEM_DEFS = {
+    potion:        { name: '回復薬',         cat: 'potion', spr: 'potion', color: '#FF5050', desc: 'HP40%回復(最低20)+毒治療', value: 40, preId: true },
+    hi_potion:     { name: '上回復薬',       cat: 'potion', spr: 'potion', color: '#58F058', desc: 'HP全快+最大HP+3', value: 110, unidPool: 'potion' },
+    bread:         { name: 'パン',           cat: 'food',   spr: 'bread',  color: '#F8B840', desc: '満腹度+50', value: 30, preId: true },
+    meat:          { name: '大きな肉',       cat: 'food',   spr: 'meat',   color: '#F87800', desc: '満腹度全快+HP25%回復', value: 85, preId: true },
+    arrow:         { name: '狩人の矢',       cat: 'ammo',   spr: 'arrow',  color: '#FCFCFC', desc: '6マス直進(ATK×1.1)', value: 35, stack: true, defaultCount: 8, preId: true },
+    stone:         { name: '鉄の石',         cat: 'ammo',   spr: 'stone',  color: '#A0A0B0', desc: '軽量投擲(罠起爆に最適)', value: 25, stack: true, defaultCount: 10, preId: true },
+    staff_fire:    { name: '火炎の杖',       cat: 'staff',  spr: 'staff',  color: '#F87800', desc: 'DEF無視の炎弾(ATK×1.6)', value: 130, defaultCharges: 4, preId: true },
+    staff_blow:    { name: '吹き飛ばしの杖', cat: 'staff',  spr: 'staff',  color: '#3CBCFC', desc: '3マス吹き飛ばす', value: 120, defaultCharges: 4, preId: true },
+    staff_swap:    { name: '場所替えの杖',   cat: 'staff',  spr: 'staff',  color: '#F8D800', desc: '対象と位置を入れ替え', value: 140, defaultCharges: 4, preId: true },
+    staff_para:    { name: 'かなしばりの杖', cat: 'staff',  spr: 'staff',  color: '#F878A8', desc: '対象を金縛りにする', value: 130, defaultCharges: 4, preId: true },
+    scroll_fire:   { name: '火炎の巻物',     cat: 'scroll', spr: 'scroll', color: '#F87800', desc: '同室と周囲に炎大ダメ', value: 120, unidPool: 'scroll' },
+    scroll_bolt:   { name: '雷鳴の巻物',     cat: 'scroll', spr: 'scroll', color: '#3CBCFC', desc: '同室+浅瀬に連鎖雷撃', value: 130, unidPool: 'scroll' },
+    scroll_conf:   { name: '混乱の巻物',     cat: 'scroll', spr: 'scroll', color: '#F8D800', desc: '同室の敵を混乱7T', value: 100, unidPool: 'scroll' },
+    scroll_id:     { name: '識別の巻物',     cat: 'scroll', spr: 'scroll', color: '#80E8FF', desc: '未識別アイテムを鑑定', value: 80, unidPool: 'scroll' },
+    herb_warp:     { name: 'ワープ草',       cat: 'herb',   spr: 'herb',   color: '#58F058', desc: '別部屋へ転移(投擲可)', value: 70, unidPool: 'potion' },
+    scroll_eye:    { name: '千里眼の巻物',   cat: 'scroll', spr: 'scroll', color: '#88D800', desc: '全地形・敵・罠を可視化', value: 110, unidPool: 'scroll' },
+    scroll_wep:    { name: '武器鍛冶の巻物', cat: 'scroll', spr: 'scroll', color: '#F8A040', desc: '装備武器を+1強化', value: 120, unidPool: 'scroll' },
+    scroll_shd:    { name: '防具鍛冶の巻物', cat: 'scroll', spr: 'scroll', color: '#80A8FF', desc: '装備盾を+1強化', value: 120, unidPool: 'scroll' },
+    weapon:        { name: '武器',           cat: 'weapon', spr: 'sword',  color: '#FCFCFC', desc: '装備してATK上昇', value: 80, preId: true },
+    shield:        { name: '盾',             cat: 'shield', spr: 'shield', color: '#3CBCFC', desc: '装備してDEF上昇', value: 80, preId: true },
+    scroll_seal:   { name: '印刻の巻物',     cat: 'scroll', spr: 'scroll', color: '#F8D800', desc: '装備にランダムな印を付与', value: 180, unidPool: 'scroll' },
+    scroll_synth:  { name: '合成の巻物',     cat: 'scroll', spr: 'scroll', color: '#F878A8', desc: '装備同士の+Nと印を合成', value: 260, unidPool: 'scroll' }
+  };
+
+  const UNID_POTION_LABELS = ['赤い小瓶', '青い小瓶', '緑の小瓶', '紫の小瓶', '黄金の小瓶', '怪しい草'];
+  const UNID_SCROLL_LABELS = ['古びた巻物', '銀の巻物', '燃え跡の巻物', '青い封の巻物', '紅い紐の巻物', '光る巻物', '皺の巻物', '羊皮紙の巻物', '紋章の巻物'];
+
+  const TRAP_DEFS = [
+    { id: 'spike',  name: 'トゲの罠',   spr: 'trap' },
+    { id: 'poison', name: '毒矢の罠',   spr: 'trap' },
+    { id: 'spin',   name: '回転盤の罠', spr: 'trap' },
+    { id: 'warp',   name: 'ワープの罠', spr: 'trap' },
+    { id: 'mine',   name: '地雷の罠',   spr: 'trap_mine' },
+    { id: 'summon', name: '召喚の罠',   spr: 'trap' }
+  ];
+
+  const ACH_DEFS = [
+    { id: 'clear',   name: '初回踏破' },
+    { id: 'mhouse',  name: 'モンハウ制覇' },
+    { id: 'slayer',  name: '竜殺し' },
+    { id: 'trapper', name: '罠師' },
+    { id: 'idking',  name: '鑑定王' },
+    { id: 'rich',    name: '大富豪' }
+  ];
+
+  /* =========================================================
+     4. PRE-RENDER SPRITE CACHE
+     ========================================================= */
+  const spriteCache = {
+    hero: [renderSprite(SPR_HERO[0]), renderSprite(SPR_HERO[1])],
+    items: {},
+    enemies: {},
+    iconDataUrls: {}
+  };
+
+  function getEnemySprite(defId, loop, frame) {
+    const lIdx = clamp(loop - 1, 0, 4);
+    const key = `${defId}_${lIdx}_${frame}`;
+    if (!spriteCache.enemies[key]) {
+      const def = MONSTER_DEFS.find(m => m.id === defId) || MONSTER_DEFS[0];
+      const palOverride = LOOP_PALETTES[lIdx];
+      spriteCache.enemies[key] = renderSprite(def.spr[frame % 2], palOverride, SPRITE_SCALE);
+    }
+    return spriteCache.enemies[key];
+  }
+
+  function buildItemSprites() {
+    Object.keys(SPR_ITEM).forEach(k => {
+      spriteCache.items[k] = renderSprite(SPR_ITEM[k], null, SPRITE_SCALE);
+      spriteCache.iconDataUrls[k] = spriteCache.items[k].toDataURL();
+    });
+  }
+  buildItemSprites();
+
+  /* =========================================================
+     5. WEB AUDIO CHIPTUNE SYNTH (5 BGM + SE)
+     ========================================================= */
+  const Sound = (() => {
+    let ctx = null;
+    let enabled = true;
+    let bgmTimer = null;
+    let currentBgm = null;
+    let step = 0;
+
+    const NOTE = {
+      C3:130.8, D3:146.8, E3:164.8, F3:174.6, G3:196.0, A3:220.0, B3:246.9,
+      C4:261.6, D4:293.7, E4:329.6, F4:349.2, G4:392.0, A4:440.0, Bb4:466.2, B4:493.9,
+      C5:523.3, D5:587.3, E5:659.3, F5:698.5, G5:784.0, A5:880.0, B5:987.8, C6:1046.5, R:0
+    };
+
+    const BGMS = {
+      field: { bpm: 132,
+        lead: ['E4','G4','A4','G4','E4','D4','C4','D4','E4','G4','C5','B4','A4','G4','A4','R'],
+        bass: ['C3','C3','G3','G3','A3','A3','E3','E3','F3','F3','C3','C3','G3','G3','G3','R']
+      },
+      dungeon: { bpm: 118,
+        lead: ['A4','R','E4','F4','E4','D4','C4','R','A3','C4','E4','D4','C4','B3','A3','R'],
+        bass: ['A3','R','A3','R','F3','R','F3','R','D3','R','D3','R','E3','R','E3','R']
+      },
+      boss: { bpm: 152,
+        lead: ['E4','E4','G4','E4','A4','G4','F4','E4','Bb4','A4','G4','F4','E4','D4','E4','R'],
+        bass: ['E3','E3','E3','E3','F3','F3','F3','F3','G3','G3','G3','G3','E3','E3','B3','R']
+      },
+      shop: { bpm: 112,
+        lead: ['C5','G4','E4','G4','A4','F4','D4','F4','G4','E4','C4','E4','D4','G4','C5','R'],
+        bass: ['C3','G3','C3','G3','F3','C3','F3','C3','E3','C3','E3','C3','G3','G3','C3','R']
+      },
+      ending: { bpm: 128,
+        lead: ['C5','E5','G5','C6','B5','G5','A5','R','F5','A5','C6','A5','G5','E5','C5','R'],
+        bass: ['C3','G3','C3','G3','E3','G3','E3','G3','F3','C3','F3','C3','G3','G3','C3','R']
+      }
+    };
+
+    function ensure() {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctx = new AC();
+      }
+      if (ctx && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    }
+
+    function tone(freq, dur, type = 'square', vol = 0.045, slideTo = null) {
+      if (!enabled || !ctx || freq <= 0) return;
+      try {
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), now + dur);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
+      } catch (e) {}
+    }
+
+    function noise(dur = 0.08, vol = 0.04) {
+      if (!enabled || !ctx) return;
+      try {
+        const len = Math.floor(ctx.sampleRate * dur);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const gain = ctx.createGain();
+        const now = ctx.currentTime;
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(now);
+      } catch (e) {}
+    }
+
+    function playBgm(name) {
+      if (currentBgm === name && bgmTimer) return;
+      stopBgm();
+      currentBgm = name;
+      const track = BGMS[name];
+      if (!track || !enabled) return;
+      step = 0;
+      const ms = Math.round((60000 / track.bpm) / 2);
+      bgmTimer = setInterval(() => {
+        if (!enabled || !ctx || ctx.state !== 'running') return;
+        const l = track.lead[step % track.lead.length];
+        const b = track.bass[step % track.bass.length];
+        if (l && NOTE[l]) tone(NOTE[l], ms / 1050, 'square', 0.022);
+        if (b && NOTE[b]) tone(NOTE[b], ms / 1000, 'triangle', 0.028);
+        if (step % 4 === 2 && (name === 'boss' || name === 'field')) noise(0.03, 0.012);
+        step++;
+      }, ms);
+    }
+
+    function stopBgm() {
+      if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; }
+      currentBgm = null;
+    }
+
+    function setEnabled(on) {
+      enabled = !!on;
+      if (!enabled) stopBgm();
+      else if (state && state.started) updateBgmForState();
+    }
+
+    function isEnabled() { return enabled; }
+
+    function se(kind) {
+      if (!enabled) return;
+      ensure();
+      switch (kind) {
+        case 'step':     tone(160, 0.03, 'triangle', 0.025, 110); break;
+        case 'hit':      noise(0.06, 0.05); tone(220, 0.08, 'square', 0.05, 90); break;
+        case 'crit':     tone(660, 0.06, 'square', 0.06, 980); noise(0.09, 0.06); break;
+        case 'hurt':     tone(180, 0.12, 'sawtooth', 0.055, 70); break;
+        case 'miss':     tone(340, 0.06, 'triangle', 0.03, 240); break;
+        case 'shoot':    tone(580, 0.09, 'square', 0.04, 220); break;
+        case 'explode':  noise(0.24, 0.09); tone(120, 0.22, 'sawtooth', 0.06, 40); break;
+        case 'trap':     tone(420, 0.08, 'square', 0.05, 140); setTimeout(() => tone(280, 0.08, 'square', 0.05, 100), 70); break;
+        case 'pickup':   tone(520, 0.05, 'square', 0.04); setTimeout(() => tone(780, 0.07, 'square', 0.04), 45); break;
+        case 'use':      tone(440, 0.06, 'triangle', 0.05); setTimeout(() => tone(660, 0.09, 'triangle', 0.05), 55); break;
+        case 'id':       tone(523, 0.07, 'square', 0.045); setTimeout(() => tone(659, 0.07, 'square', 0.045), 60); setTimeout(() => tone(784, 0.12, 'square', 0.045), 120); break;
+        case 'upgrade':  tone(523, 0.08, 'square', 0.05); setTimeout(() => tone(784, 0.08, 'square', 0.05), 70); setTimeout(() => tone(1046, 0.16, 'square', 0.05), 140); break;
+        case 'gold':     tone(988, 0.05, 'square', 0.035); setTimeout(() => tone(1318, 0.09, 'square', 0.035), 50); break;
+        case 'shop':     tone(659, 0.06, 'square', 0.04); setTimeout(() => tone(880, 0.1, 'square', 0.04), 60); break;
+        case 'levelup':
+          [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.11, 'square', 0.05), i * 80));
+          break;
+        case 'mhouse':
+          [440, 392, 440, 523, 330].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'sawtooth', 0.05), i * 95));
+          break;
+        case 'stairs':   tone(392, 0.08, 'triangle', 0.045, 523); setTimeout(() => tone(523, 0.1, 'triangle', 0.045, 261), 80); break;
+        case 'bosskill':
+          [523, 659, 784, 659, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'square', 0.06), i * 110));
+          break;
+        case 'gameover':
+          [392, 349, 311, 261].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'triangle', 0.06), i * 170));
+          break;
+      }
+    }
+
+    return { ensure, playBgm, stopBgm, setEnabled, isEnabled, se };
+  })();
+
+  /* =========================================================
+     6. GAME STATE & HELPERS
+     ========================================================= */
+  let state = null;
+  let itemUid = 1;
+  let mode8Dir = false;
+  let turnOnlyMode = false;
+  let throwMode = false;
+  let modalOpen = null; // 'bag' | 'shop' | 'records' | 'select' | 'end' | 'title' | null
+  let pendingShopItem = null;
+  let pendingSelect = null;
+
+  // FX layer (decoupled from strict turn logic)
+  const fx = {
+    camX: 0, camY: 0,
+    shakeT: 0, shakeMag: 0,
+    lunge: null, // {who:'player'|enemyId, dx, dy, t}
+    flashes: {}, // id -> ms
+    floats: [],  // {wx, wy, text, color, life, maxLife}
+    projectiles: [], // {x0, y0, x1, y1, color, spr, t, dur}
+    particles: []
+  };
+
+  function getLoop(floor) { return Math.floor((floor - 1) / 8) + 1; }
+  function getBiome(floor) { return BIOMES[(floor - 1) % 8]; }
+  function isBossFloor(floor) { return floor % 8 === 0; }
+  function inBounds(x, y) { return x >= 0 && y >= 0 && x < MAP_W && y < MAP_H; }
+  function isWalkableTile(t) { return t === TILE.FLOOR || t === TILE.WATER || t === TILE.SPRING || t === TILE.ANVIL || t === TILE.SPRING_USED || t === TILE.ANVIL_USED; }
+  function isWallTile(t) { return t === TILE.WALL || t === TILE.CRACK; }
+
+  function addLog(text, type = 'normal') {
+    if (!state) return;
+    state.logs.push({ text, type });
+    if (state.logs.length > 30) state.logs.shift();
+  }
+
+  function addFloat(wx, wy, text, color = '#FCFCFC') {
+    fx.floats.push({ wx, wy, text, color, life: 0, maxLife: 700 });
+  }
+
+  function triggerShake(mag = 4, ms = 180) {
+    fx.shakeMag = Math.max(fx.shakeMag, mag);
+    fx.shakeT = Math.max(fx.shakeT, ms);
+  }
+
+  function addProjectileFX(x0, y0, x1, y1, color = '#F8D800', spr = null) {
+    const dist = Math.hypot(x1 - x0, y1 - y0);
+    fx.projectiles.push({ x0, y0, x1, y1, color, spr, t: 0, dur: Math.max(90, dist * 42) });
+  }
+
+  function skipAnimations() {
+    if (!state) return;
+    fx.camX = state.player.x;
+    fx.camY = state.player.y;
+    fx.shakeT = 0;
+    fx.lunge = null;
+    fx.projectiles = [];
+    for (const e of state.enemies) {
+      e.rx = e.x;
+      e.ry = e.y;
+    }
+  }
+
+  function hasSeal(eq, sealId) {
+    return !!(eq && eq.seal && eq.seal === sealId);
+  }
+
+  function getSealObj(sealId) {
+    return WEP_SEALS.find(s => s.id === sealId) || SHD_SEALS.find(s => s.id === sealId) || null;
+  }
+
+  function getPlayerAtk() {
+    const p = state.player;
+    let atk = p.baseAtk + (p.weapon ? (p.weapon.base + p.weapon.plus) : 0);
+    if (p.status.atk > 0) atk = Math.round(atk * 1.3);
+    return Math.max(1, atk);
+  }
+
+  function getPlayerDef() {
+    const p = state.player;
+    return Math.max(0, p.baseDef + (p.shield ? (p.shield.base + p.shield.plus) : 0));
+  }
+
+  function isIdentified(item) {
+    const def = ITEM_DEFS[item.kind];
+    if (!def || def.preId) return true;
+    return !!state.identified[item.kind];
+  }
+
+  function getItemDisplayName(item) {
+    const def = ITEM_DEFS[item.kind];
+    if (!def) return '？？？';
+    if (item.kind === 'weapon' || item.kind === 'shield') {
+      const plus = item.plus > 0 ? `+${item.plus}` : '';
+      const seal = item.seal ? ` ${getSealObj(item.seal).tag}` : '';
+      return `${item.name}${plus}${seal}`;
+    }
+    if (!isIdentified(item)) {
+      return state.unidLabels[item.kind] || '謎のアイテム';
+    }
+    if (def.stack) return `${def.name}(${item.count})`;
+    if (def.cat === 'staff') return `${def.name}[${item.charges}]`;
+    return def.name;
+  }
+
+  function makeItem(kind, opts = {}) {
+    const def = ITEM_DEFS[kind];
+    const item = {
+      uid: itemUid++,
+      kind,
+      name: def.name,
+      count: opts.count ?? def.defaultCount ?? 1,
+      charges: opts.charges ?? def.defaultCharges ?? 0,
+      base: opts.base ?? 0,
+      plus: opts.plus ?? 0,
+      seal: opts.seal ?? null,
+      price: opts.price ?? 0
+    };
+    if (kind === 'weapon') {
+      const tier = clamp(opts.tier ?? 0, 0, WEAPON_TIERS.length - 1);
+      item.name = WEAPON_TIERS[tier].name;
+      item.base = WEAPON_TIERS[tier].base;
+      item.tier = tier;
+      if (opts.seal === undefined && rand() < 0.35) item.seal = pick(WEP_SEALS).id;
+    } else if (kind === 'shield') {
+      const tier = clamp(opts.tier ?? 0, 0, SHIELD_TIERS.length - 1);
+      item.name = SHIELD_TIERS[tier].name;
+      item.base = SHIELD_TIERS[tier].base;
+      item.tier = tier;
+      if (opts.seal === undefined && rand() < 0.35) item.seal = pick(SHD_SEALS).id;
+    }
+    return item;
+  }
+
+  function createUnidMap() {
+    const labels = {};
+    const identified = {};
+    const pPool = [...UNID_POTION_LABELS].sort(() => rand() - 0.5);
+    const sPool = [...UNID_SCROLL_LABELS].sort(() => rand() - 0.5);
+    let pi = 0, si = 0;
+    for (const [k, def] of Object.entries(ITEM_DEFS)) {
+      if (def.unidPool === 'potion') {
+        labels[k] = pPool[pi++ % pPool.length];
+        identified[k] = false;
+      } else if (def.unidPool === 'scroll') {
+        labels[k] = sPool[si++ % sPool.length];
+        identified[k] = false;
+      } else {
+        identified[k] = true;
+      }
+    }
+    return { labels, identified };
+  }
+
+  /* =========================================================
+     7. DUNGEON GENERATOR (48x36 + BFS REACHABILITY)
+     ========================================================= */
+  function createEmptyGrid(val) {
+    return Array.from({ length: MAP_H }, () => new Array(MAP_W).fill(val));
+  }
+
+  function carveRect(tiles, r) {
+    for (let y = r.y; y < r.y + r.h; y++) {
+      for (let x = r.x; x < r.x + r.w; x++) {
+        tiles[y][x] = TILE.FLOOR;
+      }
+    }
+  }
+
+  function carveCorridor(tiles, x1, y1, x2, y2) {
+    let x = x1, y = y1;
+    const horizFirst = rand() < 0.5;
+    if (horizFirst) {
+      while (x !== x2) { tiles[y][x] = TILE.FLOOR; x += x < x2 ? 1 : -1; }
+      while (y !== y2) { tiles[y][x] = TILE.FLOOR; y += y < y2 ? 1 : -1; }
+    } else {
+      while (y !== y2) { tiles[y][x] = TILE.FLOOR; y += y < y2 ? 1 : -1; }
+      while (x !== x2) { tiles[y][x] = TILE.FLOOR; x += x < x2 ? 1 : -1; }
+    }
+    tiles[y][x] = TILE.FLOOR;
+  }
+
+  function bfsReachable(tiles, sx, sy, tx, ty) {
+    const visited = createEmptyGrid(false);
+    const q = [[sx, sy]];
+    visited[sy][sx] = true;
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    while (q.length) {
+      const [x, y] = q.shift();
+      if (x === tx && y === ty) return true;
+      for (const [dx, dy] of dirs) {
+        const nx = x + dx, ny = y + dy;
+        if (inBounds(nx, ny) && !visited[ny][nx] && isWalkableTile(tiles[ny][nx])) {
+          visited[ny][nx] = true;
+          q.push([nx, ny]);
+        }
+      }
+    }
+    return false;
+  }
+
+  function roomCenter(r) {
+    return { x: Math.floor(r.x + r.w / 2), y: Math.floor(r.y + r.h / 2) };
+  }
+
+  function findRoomAt(rooms, x, y) {
+    return rooms.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) || null;
+  }
+
+  function randomFloorInRoom(r, avoid = []) {
+    for (let i = 0; i < 40; i++) {
+      const x = randInt(r.x, r.x + r.w - 1);
+      const y = randInt(r.y, r.y + r.h - 1);
+      if (!avoid.some(p => p.x === x && p.y === y)) return { x, y };
+    }
+    return roomCenter(r);
+  }
+
+  function spawnEnemyEntity(def, floor, x, y, opts = {}) {
+    const loop = getLoop(floor);
+    const floorScale = 1 + (floor - 1) * 0.08;
+    const hpMul = (1 + (loop - 1) * 0.82) * (def.boss ? (floor === MAX_FLOORS ? 1.55 : 1.0) : (0.9 + floorScale * 0.15));
+    const atkMul = (1 + (loop - 1) * 0.68) * (def.boss ? (floor === MAX_FLOORS ? 1.25 : 1.0) : (0.92 + floorScale * 0.12));
+    const expMul = (1 + (loop - 1) * 0.65);
+    const maxHp = Math.round(def.hp * hpMul);
+    const name = def.boss ? (floor === MAX_FLOORS ? 'アビスドラゴン' : `${def.name}`) : def.name;
+    return {
+      id: `e_${itemUid++}`,
+      defId: def.id,
+      name,
+      boss: !!def.boss,
+      isTrueBoss: floor === MAX_FLOORS && !!def.boss,
+      x, y, rx: x, ry: y,
+      hp: maxHp, maxHp,
+      atk: Math.round(def.atk * atkMul),
+      def: def.def + (loop - 1) * 2,
+      exp: Math.round(def.exp * expMul),
+      gold: Math.round(def.gold * (1 + (loop - 1) * 0.7)),
+      aiState: opts.aiState || (rand() < 0.28 ? 'SLEEP' : 'WANDER'),
+      status: { poison: 0, confuse: 0, sleep: 0, slow: 0, para: 0, burn: 0 },
+      slowTick: 0,
+      telegraph: null, // { type:'heavy'|'breath', cells:[{x,y}], turns:1 }
+      phase2: false,
+      stolenItems: [],
+      stolenGold: 0,
+      lastHitByTrap: false
+    };
+  }
+
+  function rollRandomItem(floor, forShop = false) {
+    const loop = getLoop(floor);
+    const r = rand();
+    if (r < 0.16) return makeItem('potion');
+    if (r < 0.22) return makeItem('hi_potion');
+    if (r < 0.31) return makeItem('bread');
+    if (r < 0.37) return makeItem('meat');
+    if (r < 0.45) return makeItem('arrow', { count: randInt(6, 10) });
+    if (r < 0.51) return makeItem('stone', { count: randInt(8, 12) });
+    if (r < 0.56) return makeItem('staff_fire');
+    if (r < 0.60) return makeItem('staff_blow');
+    if (r < 0.64) return makeItem('staff_swap');
+    if (r < 0.68) return makeItem('staff_para');
+    if (r < 0.72) return makeItem('scroll_fire');
+    if (r < 0.76) return makeItem('scroll_bolt');
+    if (r < 0.79) return makeItem('scroll_conf');
+    if (r < 0.83) return makeItem('scroll_id');
+    if (r < 0.86) return makeItem('herb_warp');
+    if (r < 0.89) return makeItem('scroll_eye');
+    if (r < 0.92) return makeItem('scroll_wep');
+    if (r < 0.95) return makeItem('scroll_shd');
+    if (r < 0.97) return makeItem('weapon', { tier: clamp(loop - 1 + (rand() < 0.15 ? 1 : 0), 0, 4), plus: rand() < 0.3 ? randInt(1, 2) : 0 });
+    if (r < 0.99) return makeItem('shield', { tier: clamp(loop - 1 + (rand() < 0.15 ? 1 : 0), 0, 4), plus: rand() < 0.3 ? randInt(1, 2) : 0 });
+    return makeItem(forShop || rand() < 0.5 ? 'scroll_synth' : 'scroll_seal');
+  }
+
+  function generateFloor(floor) {
+    const biomeIdx = (floor - 1) % 8;
+    const loop = getLoop(floor);
+    const bossFloor = isBossFloor(floor);
+
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const tiles = createEmptyGrid(TILE.WALL);
+      const rooms = [];
+      const targetRooms = bossFloor ? randInt(4, 5) : randInt(6, 8);
+
+      for (let t = 0; t < 160 && rooms.length < targetRooms; t++) {
+        const w = randInt(5, bossFloor ? 10 : 9);
+        const h = randInt(4, bossFloor ? 8 : 7);
+        const x = randInt(2, MAP_W - w - 3);
+        const y = randInt(2, MAP_H - h - 3);
+        const r = { x, y, w, h, kind: 'normal' };
+        const overlap = rooms.some(o =>
+          x < o.x + o.w + 2 && x + w + 2 > o.x && y < o.y + o.h + 2 && y + h + 2 > o.y
+        );
+        if (!overlap) {
+          rooms.push(r);
+          carveRect(tiles, r);
+        }
+      }
+
+      if (rooms.length < 3) continue;
+
+      // Connect sequentially + 1-2 extra loop corridors
+      for (let i = 1; i < rooms.length; i++) {
+        const a = roomCenter(rooms[i - 1]);
+        const b = roomCenter(rooms[i]);
+        carveCorridor(tiles, a.x, a.y, b.x, b.y);
+      }
+      const extraLoops = randInt(1, 2);
+      for (let i = 0; i < extraLoops && rooms.length >= 3; i++) {
+        const r1 = pick(rooms);
+        const r2 = pick(rooms);
+        if (r1 !== r2) {
+          const a = roomCenter(r1), b = roomCenter(r2);
+          carveCorridor(tiles, a.x, a.y, b.x, b.y);
+        }
+      }
+
+      // Player start & Stairs
+      const startRoom = rooms[0];
+      const endRoom = rooms[rooms.length - 1];
+      const startPos = roomCenter(startRoom);
+      const stairsPos = roomCenter(endRoom);
+
+      if (!bfsReachable(tiles, startPos.x, startPos.y, stairsPos.x, stairsPos.y)) continue;
+
+      // Special rooms
+      const middleRooms = rooms.slice(1, rooms.length - 1);
+      let mhRoom = null;
+      let shopRoom = null;
+      if (!bossFloor && middleRooms.length > 0) {
+        if (rand() < 0.22) {
+          mhRoom = pick(middleRooms);
+          mhRoom.kind = 'monster_house';
+        }
+        const availForShop = middleRooms.filter(r => r !== mhRoom);
+        if (availForShop.length > 0 && rand() < 0.2) {
+          shopRoom = pick(availForShop);
+          shopRoom.kind = 'shop';
+        }
+      }
+
+      // Hidden cracked wall (~20%) with small treasure pocket
+      const groundItems = [];
+      if (rand() < 0.25) {
+        for (let tryC = 0; tryC < 30; tryC++) {
+          const rx = pick(rooms);
+          const wx = rx.x + Math.floor(rx.w / 2);
+          const wy = rx.y - 1;
+          if (wy >= 2 && tiles[wy][wx] === TILE.WALL && tiles[wy - 1][wx] === TILE.WALL) {
+            tiles[wy][wx] = TILE.CRACK;
+            tiles[wy - 1][wx] = TILE.FLOOR;
+            groundItems.push({ x: wx, y: wy - 1, item: makeItem(rand() < 0.5 ? 'scroll_seal' : 'hi_potion') });
+            break;
+          }
+        }
+      }
+
+      // Special tiles: shallow water, healing spring, anvil
+      for (const r of rooms) {
+        if (r.kind === 'shop') continue;
+        if (rand() < 0.35) {
+          const wp = randomFloorInRoom(r, [startPos, stairsPos]);
+          tiles[wp.y][wp.x] = TILE.WATER;
+          if (inBounds(wp.x + 1, wp.y) && isWalkableTile(tiles[wp.y][wp.x + 1]) && !(wp.x + 1 === startPos.x && wp.y === startPos.y)) {
+            tiles[wp.y][wp.x + 1] = TILE.WATER;
+          }
+        }
+      }
+      if (!bossFloor && middleRooms.length > 0) {
+        if (rand() < 0.32) {
+          const p = randomFloorInRoom(pick(middleRooms), [startPos, stairsPos]);
+          tiles[p.y][p.x] = TILE.SPRING;
+        }
+        if (rand() < 0.25) {
+          const p = randomFloorInRoom(pick(middleRooms), [startPos, stairsPos]);
+          tiles[p.y][p.x] = TILE.ANVIL;
+        }
+      }
+
+      // Traps (6 types, hidden initially)
+      const traps = [];
+      const trapCount = bossFloor ? 2 : randInt(3, 6);
+      for (let i = 0; i < trapCount; i++) {
+        const r = pick(rooms.slice(1));
+        if (r.kind === 'shop') continue;
+        const p = randomFloorInRoom(r, [startPos, stairsPos, ...traps]);
+        if (tiles[p.y][p.x] === TILE.FLOOR) {
+          traps.push({ x: p.x, y: p.y, kind: pick(TRAP_DEFS).id, revealed: false, triggered: false });
+        }
+      }
+
+      // Items & Shop goods
+      const shopItems = [];
+      const itemCount = bossFloor ? 3 : randInt(4, 7);
+      for (let i = 0; i < itemCount; i++) {
+        const r = pick(rooms);
+        if (r.kind === 'shop') continue;
+        const p = randomFloorInRoom(r, [startPos, stairsPos, ...groundItems]);
+        if (rand() < 0.2) {
+          groundItems.push({ x: p.x, y: p.y, gold: randInt(15, 35) * loop });
+        } else {
+          groundItems.push({ x: p.x, y: p.y, item: rollRandomItem(floor, false) });
+        }
+      }
+
+      if (shopRoom) {
+        const goodsCount = randInt(3, 5);
+        for (let i = 0; i < goodsCount; i++) {
+          const p = randomFloorInRoom(shopRoom, [startPos, stairsPos, { x: shopRoom.x, y: shopRoom.y }, ...shopItems]);
+          const item = rollRandomItem(floor, true);
+          const def = ITEM_DEFS[item.kind];
+          const basePrice = (item.kind === 'weapon' || item.kind === 'shield')
+            ? (item.kind === 'weapon' ? WEAPON_TIERS[item.tier].value : SHIELD_TIERS[item.tier].value) + item.plus * 45 + (item.seal ? 80 : 0)
+            : (def.value || 60);
+          item.price = Math.round(basePrice * (0.95 + (loop - 1) * 0.2));
+          shopItems.push({ x: p.x, y: p.y, item });
+        }
+      }
+
+      // Monster house loot & enemies
+      const enemies = [];
+      if (mhRoom) {
+        const lootN = randInt(5, 8);
+        for (let i = 0; i < lootN; i++) {
+          const p = randomFloorInRoom(mhRoom, [startPos, stairsPos, ...groundItems]);
+          if (rand() < 0.25) groundItems.push({ x: p.x, y: p.y, gold: randInt(20, 45) * loop });
+          else groundItems.push({ x: p.x, y: p.y, item: rollRandomItem(floor, false) });
+        }
+        const mCount = randInt(6, 9);
+        const pool = MONSTER_DEFS.filter(m => !m.boss && m.biomes.includes(biomeIdx));
+        for (let i = 0; i < mCount; i++) {
+          const p = randomFloorInRoom(mhRoom, [startPos, stairsPos, ...enemies]);
+          enemies.push(spawnEnemyEntity(pick(pool), floor, p.x, p.y, { aiState: 'SLEEP' }));
+        }
+      }
+
+      // Normal enemies
+      const pool = MONSTER_DEFS.filter(m => !m.boss && m.biomes.includes(biomeIdx));
+      const eCount = bossFloor ? randInt(2, 3) : randInt(5, 8) + Math.min(3, loop - 1);
+      for (let i = 0; i < eCount; i++) {
+        const r = pick(rooms.slice(1));
+        if (r.kind === 'shop') continue;
+        const p = randomFloorInRoom(r, [startPos, stairsPos, ...enemies]);
+        enemies.push(spawnEnemyEntity(pick(pool), floor, p.x, p.y));
+      }
+
+      // Boss on 8/16/24/32/40F
+      let stairsLocked = false;
+      if (bossFloor) {
+        const bDef = MONSTER_DEFS.find(m => m.id === 'dragon');
+        const bp = randomFloorInRoom(endRoom, [startPos, stairsPos, ...enemies]);
+        enemies.push(spawnEnemyEntity(bDef, floor, bp.x, bp.y, { aiState: 'HUNT' }));
+        stairsLocked = true;
+      }
+
+      // Store floor data
+      state.tiles = tiles;
+      state.rooms = rooms;
+      state.explored = createEmptyGrid(false);
+      state.visible = createEmptyGrid(false);
+      state.traps = traps;
+      state.groundItems = groundItems;
+      state.shopItems = shopItems;
+      state.shopRoom = shopRoom ? { x: shopRoom.x, y: shopRoom.y, w: shopRoom.w, h: shopRoom.h } : null;
+      state.mhTriggered = false;
+      state.enemies = enemies;
+      state.stairs = { x: stairsPos.x, y: stairsPos.y, locked: stairsLocked };
+      state.player.x = startPos.x;
+      state.player.y = startPos.y;
+      fx.camX = startPos.x;
+      fx.camY = startPos.y;
+      initParticles(getBiome(floor));
+      updateVisibility();
+      return;
+    }
+
+    // Fallback simple room if all attempts failed (should never happen)
+    const tiles = createEmptyGrid(TILE.WALL);
+    const r = { x: 18, y: 12, w: 12, h: 10, kind: 'normal' };
+    carveRect(tiles, r);
+    state.tiles = tiles;
+    state.rooms = [r];
+    state.explored = createEmptyGrid(false);
+    state.visible = createEmptyGrid(false);
+    state.traps = [];
+    state.groundItems = [];
+    state.shopItems = [];
+    state.shopRoom = null;
+    state.enemies = [];
+    state.stairs = { x: 26, y: 17, locked: false };
+    state.player.x = 20;
+    state.player.y = 17;
+    fx.camX = 20;
+    fx.camY = 17;
+    updateVisibility();
+  }
+
+  /* =========================================================
+     8. VISIBILITY (FOG OF WAR) & PARTICLES
+     ========================================================= */
+  function updateVisibility() {
+    const p = state.player;
+    const vis = createEmptyGrid(false);
+    // Current room + 1 tile margin
+    const rm = findRoomAt(state.rooms, p.x, p.y);
+    if (rm) {
+      for (let y = rm.y - 1; y <= rm.y + rm.h; y++) {
+        for (let x = rm.x - 1; x <= rm.x + rm.w; x++) {
+          if (inBounds(x, y)) { vis[y][x] = true; state.explored[y][x] = true; }
+        }
+      }
+    }
+    // Radius 2 around player
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = p.x + dx, ny = p.y + dy;
+        if (inBounds(nx, ny)) { vis[ny][nx] = true; state.explored[ny][nx] = true; }
+      }
+    }
+    if (state.clairvoyance) {
+      for (let y = 0; y < MAP_H; y++) {
+        for (let x = 0; x < MAP_W; x++) {
+          vis[y][x] = true;
+          state.explored[y][x] = true;
+        }
+      }
+    }
+    state.visible = vis;
+  }
+
+  function initParticles(biome) {
+    fx.particles = [];
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      fx.particles.push({
+        x: Math.random() * BASE_CANVAS,
+        y: Math.random() * BASE_CANVAS,
+        vx: biome.particle === 'sand' ? -18 - Math.random() * 14 : (Math.random() - 0.5) * 14,
+        vy: biome.particle === 'ember' ? -22 - Math.random() * 16 : (biome.particle === 'crystal' ? (Math.random() - 0.5) * 8 : 10 + Math.random() * 12),
+        size: Math.random() < 0.5 ? 2 : 3,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  /* =========================================================
+     9. CORE TURN ENGINE, COMBAT, THROWING, TRAPS, AI
+     ========================================================= */
+  function enemyAt(x, y) {
+    return state.enemies.find(e => e.x === x && e.y === y) || null;
+  }
+
+  function trapAt(x, y) {
+    return state.traps.find(t => t.x === x && t.y === y && !t.triggered) || null;
+  }
+
+  function shopItemAt(x, y) {
+    return state.shopItems.find(s => s.x === x && s.y === y) || null;
+  }
+
+  function canCornerMove(x, y, dx, dy) {
+    if (dx === 0 || dy === 0) return true;
+    const tx1 = x + dx, ty1 = y;
+    const tx2 = x, ty2 = y + dy;
+    if (!inBounds(tx1, ty1) || !inBounds(tx2, ty2)) return false;
+    return !isWallTile(state.tiles[ty1][tx1]) && !isWallTile(state.tiles[ty2][tx2]);
+  }
+
+  function addItemToBag(item) {
+    const def = ITEM_DEFS[item.kind];
+    if (def.stack) {
+      const existing = state.bag.find(b => b.kind === item.kind);
+      if (existing) { existing.count += item.count; return true; }
+    }
+    if (state.bag.length >= MAX_BAG) return false;
+    state.bag.push(item);
+    return true;
+  }
+
+  function grantExp(amount) {
+    const p = state.player;
+    p.exp += amount;
+    while (p.exp >= p.nextExp) {
+      p.exp -= p.nextExp;
+      p.lv++;
+      p.nextExp = Math.round(p.nextExp * 1.32 + 8);
+      const hpGain = randInt(5, 8);
+      p.maxHp += hpGain;
+      p.hp = Math.min(p.maxHp, p.hp + hpGain + 4);
+      p.baseAtk += 2;
+      p.baseDef += (p.lv % 2 === 0 ? 1 : 0);
+      addLog(`レベルアップ！ Lv.${p.lv} (最大HP+${hpGain} / ATK+2)`, 'heal');
+      addFloat(p.x, p.y - 0.3, `LV UP!`, '#F8D800');
+      Sound.se('levelup');
+    }
+  }
+
+  function unlockAch(id) {
+    const list = loadAchievements();
+    if (!list.includes(id)) {
+      list.push(id);
+      try { localStorage.setItem(ACH_KEY, JSON.stringify(list)); } catch (e) {}
+      const def = ACH_DEFS.find(a => a.id === id);
+      if (def) addLog(`実績解除: 【${def.name}】`, 'warn');
+    }
+  }
+
+  function loadAchievements() {
+    try {
+      const d = JSON.parse(localStorage.getItem(ACH_KEY) || '[]');
+      return Array.isArray(d) ? d : [];
+    } catch (e) { return []; }
+  }
+
+  function killEnemy(e, source = 'player') {
+    const idx = state.enemies.indexOf(e);
+    if (idx === -1) return;
+    state.enemies.splice(idx, 1);
+    state.kills++;
+    const bonusG = e.stolenGold || 0;
+    state.gold += e.gold + bonusG;
+    if (state.gold >= 500) unlockAch('rich');
+
+    // Drop stolen items
+    if (e.stolenItems && e.stolenItems.length > 0) {
+      for (const it of e.stolenItems) {
+        state.groundItems.push({ x: e.x, y: e.y, item: it });
+      }
+      addLog(`${e.name}から盗まれた品を取り返した！`, 'warn');
+    }
+
+    if (source === 'friendly_fire') {
+      addLog(`誤射で${e.name}が倒れた！ (+${e.exp}EXP / +${e.gold + bonusG}G)`, 'info');
+    } else if (source === 'trap') {
+      addLog(`罠で${e.name}を倒した！ (+${e.exp}EXP / +${e.gold + bonusG}G)`, 'warn');
+      unlockAch('trapper');
+    } else {
+      addLog(`${e.name}を倒した！ (+${e.exp}EXP / +${e.gold + bonusG}G)`, 'heal');
+    }
+    grantExp(e.exp);
+
+    if (e.boss) {
+      unlockAch('slayer');
+      Sound.se('bosskill');
+      if (e.isTrueBoss) {
+        addLog('真ボス「アビスドラゴン」を討伐した！！', 'warn');
+        finishGame(true);
+      } else {
+        state.stairs.locked = false;
+        addLog(`${e.name}を討伐！ 下層への階段が解放された！`, 'warn');
+        triggerShake(7, 360);
+      }
+    }
+  }
+
+  function damagePlayer(rawDmg, srcName, opts = {}) {
+    if (state.ended) return;
+    const p = state.player;
+    const dmg = Math.max(1, Math.round(rawDmg));
+    p.hp = Math.max(0, p.hp - dmg);
+    p.status.sleep = 0;
+    fx.flashes['player'] = 140;
+    addFloat(p.x, p.y, `-${dmg}`, '#FF5040');
+    triggerShake(opts.heavy ? 6 : 3, opts.heavy ? 220 : 120);
+    Sound.se('hurt');
+    addLog(`${srcName}から ${dmg} のダメージ！`, 'danger');
+    if (p.hp <= 0) {
+      finishGame(false, `${srcName}に倒された`);
+    }
+  }
+
+  function damageEnemy(e, rawDmg, opts = {}) {
+    if (!e || state.ended) return;
+    const dmg = Math.max(1, Math.round(rawDmg));
+    e.hp = Math.max(0, e.hp - dmg);
+    e.aiState = 'HUNT';
+    e.status.sleep = 0;
+    e.status.para = 0;
+    fx.flashes[e.id] = 140;
+    addFloat(e.x, e.y, opts.crit ? `CRIT! ${dmg}` : `-${dmg}`, opts.crit ? '#F8D800' : '#FCFCFC');
+    if (opts.crit) { triggerShake(5, 160); Sound.se('crit'); }
+    else if (!opts.silentSound) Sound.se('hit');
+    if (e.hp <= 0) {
+      killEnemy(e, opts.source || 'player');
+    } else if (e.boss && !e.phase2 && e.hp <= e.maxHp * 0.5) {
+      e.phase2 = true;
+      e.atk = Math.round(e.atk * 1.2);
+      addLog(`${e.name}が激昂した！(第2形態)`, 'danger');
+      triggerShake(6, 260);
+      // Summon 1 minion
+      const d = findOpenNeighbor(e.x, e.y);
+      if (d) {
+        const subDef = MONSTER_DEFS.find(m => m.id === 'lizard');
+        state.enemies.push(spawnEnemyEntity(subDef, state.floor, d.x, d.y, { aiState: 'HUNT' }));
+        addLog(`${e.name}が配下を呼び出した！`, 'danger');
+      }
+    }
+  }
+
+  function findOpenNeighbor(x, y) {
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]];
+    for (const [dx, dy] of dirs) {
+      const nx = x + dx, ny = y + dy;
+      if (inBounds(nx, ny) && isWalkableTile(state.tiles[ny][nx]) && !enemyAt(nx, ny) && !(state.player.x === nx && state.player.y === ny)) {
+        return { x: nx, y: ny };
+      }
+    }
+    return null;
+  }
+
+  function playerMelee(e) {
+    const p = state.player;
+    const atk = getPlayerAtk();
+    let critRate = 0.08 + (hasSeal(p.weapon, 'crit') ? 0.12 : 0);
+    const crit = rand() < critRate;
+    const dragonMul = (e.boss && hasSeal(p.weapon, 'dragon')) ? 1.5 : 1;
+    const raw = (atk - e.def + randInt(-1, 1)) * (crit ? 1.5 : 1) * dragonMul;
+    const dmg = Math.max(1, Math.round(raw));
+    fx.lunge = { who: 'player', dx: e.x - p.x, dy: e.y - p.y, t: 0 };
+    addLog(`${e.name}に ${dmg} のダメージ！${crit ? '(会心!)' : ''}`, crit ? 'warn' : 'normal');
+    damageEnemy(e, dmg, { crit });
+    if (hasSeal(p.weapon, 'drain') && dmg > 0) {
+      const heal = Math.max(1, Math.round(dmg * 0.1));
+      p.hp = Math.min(p.maxHp, p.hp + heal);
+      addFloat(p.x, p.y - 0.3, `+${heal}`, '#58F058');
+    }
+    if (e.hp > 0 && hasSeal(p.weapon, 'flame') && rand() < 0.2) {
+      const burn = Math.max(2, Math.round(dmg * 0.35));
+      addLog(`炎の印で ${e.name} に追加 ${burn} ダメージ！`, 'warn');
+      damageEnemy(e, burn, { silentSound: true });
+    }
+  }
+
+  function knockbackEntity(isPlayer, entity, dx, dy, dist) {
+    let cx = entity.x, cy = entity.y;
+    for (let i = 0; i < dist; i++) {
+      const nx = cx + dx, ny = cy + dy;
+      if (!inBounds(nx, ny) || isWallTile(state.tiles[ny][nx])) {
+        if (isPlayer) damagePlayer(Math.max(4, Math.round(entity.maxHp * 0.08)), '壁激突');
+        else {
+          addLog(`${entity.name}は壁に激突した！`, 'info');
+          damageEnemy(entity, 8 + state.floor, { silentSound: true });
+        }
+        break;
+      }
+      const blocker = enemyAt(nx, ny);
+      if (blocker || (!isPlayer && state.player.x === nx && state.player.y === ny)) {
+        if (isPlayer && blocker) {
+          damageEnemy(blocker, 8 + state.floor);
+          damagePlayer(5, blocker.name);
+        } else if (!isPlayer && blocker) {
+          addLog(`${entity.name}が${blocker.name}に衝突！`, 'info');
+          damageEnemy(entity, 8 + state.floor, { silentSound: true });
+          damageEnemy(blocker, 8 + state.floor, { silentSound: true });
+        } else if (!isPlayer) {
+          damagePlayer(8 + state.floor, entity.name);
+          damageEnemy(entity, 6, { silentSound: true });
+        }
+        break;
+      }
+      cx = nx; cy = ny;
+    }
+    entity.x = cx; entity.y = cy;
+    if (!isPlayer) { entity.rx = cx; entity.ry = cy; }
+    const tr = trapAt(cx, cy);
+    if (tr) triggerTrap(tr, isPlayer ? 'player' : entity);
+  }
+
+  function triggerTrap(tr, target) {
+    const isPlayer = target === 'player';
+    tr.revealed = true;
+    const def = TRAP_DEFS.find(d => d.id === tr.kind) || TRAP_DEFS[0];
+    Sound.se('trap');
+    if (isPlayer) addLog(`罠【${def.name}】を踏んだ！`, 'danger');
+    else addLog(`${target.name}が【${def.name}】にかかった！`, 'warn');
+
+    switch (tr.kind) {
+      case 'spike': {
+        if (isPlayer) damagePlayer(Math.max(4, Math.round(state.player.maxHp * 0.12)), 'トゲの罠');
+        else damageEnemy(target, Math.max(6, Math.round(target.maxHp * 0.22)), { source: 'trap' });
+        break;
+      }
+      case 'poison': {
+        if (isPlayer) {
+          damagePlayer(4, '毒矢の罠');
+          if (!hasSeal(state.player.shield, 'poison')) state.player.status.poison = 5;
+          else addLog('盾の[毒]印で毒を防いだ！', 'info');
+        } else {
+          target.status.poison = 5;
+          damageEnemy(target, 5, { source: 'trap' });
+        }
+        break;
+      }
+      case 'spin': {
+        if (isPlayer) { state.player.status.confuse = 5; addFloat(state.player.x, state.player.y, '混乱!', '#F8D800'); }
+        else { target.status.confuse = 5; addFloat(target.x, target.y, '混乱!', '#F8D800'); }
+        break;
+      }
+      case 'warp': {
+        const rm = pick(state.rooms);
+        const np = randomFloorInRoom(rm, [state.stairs]);
+        if (isPlayer) {
+          state.player.x = np.x; state.player.y = np.y;
+          fx.camX = np.x; fx.camY = np.y;
+          addLog('別の部屋へワープした！', 'info');
+          updateVisibility();
+        } else {
+          target.x = np.x; target.y = np.y; target.rx = np.x; target.ry = np.y;
+          addLog(`${target.name}はどこかへ飛んでいった！`, 'info');
+        }
+        break;
+      }
+      case 'mine': {
+        tr.triggered = true;
+        Sound.se('explode');
+        triggerShake(9, 340);
+        addLog('地雷が大爆発！！', 'danger');
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const bx = tr.x + dx, by = tr.y + dy;
+            if (!inBounds(bx, by)) continue;
+            if (state.tiles[by][bx] === TILE.CRACK) {
+              state.tiles[by][bx] = TILE.FLOOR;
+              addLog('ひび割れ壁が崩れた！', 'warn');
+            }
+            if (state.player.x === bx && state.player.y === by) {
+              damagePlayer(Math.max(10, Math.round(state.player.maxHp * 0.3)), '地雷', { heavy: true });
+            }
+            const en = enemyAt(bx, by);
+            if (en) damageEnemy(en, Math.max(18, Math.round(en.maxHp * 0.55)), { source: 'trap', silentSound: true });
+            // Destroy ground items in blast
+            state.groundItems = state.groundItems.filter(g => !(g.x === bx && g.y === by));
+          }
+        }
+        break;
+      }
+      case 'summon': {
+        tr.triggered = true;
+        const pool = MONSTER_DEFS.filter(m => !m.boss && m.biomes.includes((state.floor - 1) % 8));
+        let summoned = 0;
+        for (let i = 0; i < 2; i++) {
+          const p = findOpenNeighbor(tr.x, tr.y);
+          if (p) {
+            state.enemies.push(spawnEnemyEntity(pick(pool), state.floor, p.x, p.y, { aiState: 'HUNT' }));
+            summoned++;
+          }
+        }
+        if (summoned) addLog(`魔物が${summoned}体呼び出された！`, 'danger');
+        break;
+      }
+    }
+  }
+
+  function applyDirectionConfusion(dx, dy, confused) {
+    if (!confused) return { dx, dy };
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]];
+    const [ndx, ndy] = pick(dirs);
+    return { dx: ndx, dy: ndy };
+  }
+
+  function fireProjectile(fromPlayer, shooter, dx, dy, kind, item = null) {
+    const d = applyDirectionConfusion(dx, dy, fromPlayer ? state.player.status.confuse > 0 : shooter.status.confuse > 0);
+    dx = d.dx; dy = d.dy;
+    const sx = shooter.x, sy = shooter.y;
+    let lx = sx, ly = sy;
+    let hitEnemy = null;
+    let hitPlayer = false;
+    let hitTrap = null;
+
+    for (let step = 1; step <= MAX_RANGE; step++) {
+      const nx = sx + dx * step;
+      const ny = sy + dy * step;
+      if (!inBounds(nx, ny)) break;
+      if (isWallTile(state.tiles[ny][nx])) {
+        if (kind === 'staff_fire' && state.tiles[ny][nx] === TILE.CRACK) {
+          state.tiles[ny][nx] = TILE.FLOOR;
+          addLog('火炎がひび割れ壁を破壊した！', 'warn');
+        }
+        break;
+      }
+      lx = nx; ly = ny;
+      const tr = trapAt(nx, ny);
+      if (tr && tr.kind === 'mine' && (kind === 'stone' || kind === 'arrow' || kind === 'staff_fire')) {
+        hitTrap = tr;
+        break;
+      }
+      const en = enemyAt(nx, ny);
+      if (en && en !== shooter) { hitEnemy = en; break; }
+      if (!fromPlayer && state.player.x === nx && state.player.y === ny) { hitPlayer = true; break; }
+    }
+
+    const sprKey = item ? (ITEM_DEFS[item.kind]?.spr || null) : (kind === 'arrow' ? 'arrow' : null);
+    const pColor = kind === 'fire' || kind === 'staff_fire' || kind === 'breath' ? '#F87800'
+      : kind === 'poison' ? '#C060FF'
+      : kind === 'magic' ? '#3CBCFC'
+      : '#FCFCFC';
+    addProjectileFX(sx, sy, lx, ly, pColor, sprKey);
+    Sound.se('shoot');
+
+    if (hitTrap) {
+      addLog('投擲が地雷を起爆させた！', 'warn');
+      triggerTrap(hitTrap, 'player');
+      return;
+    }
+
+    if (hitPlayer) {
+      // Shield reflect check
+      if (hasSeal(state.player.shield, 'reflect') && rand() < 0.25) {
+        addLog('盾の[反]印で飛び武器を弾き返した！', 'info');
+        damageEnemy(shooter, Math.max(4, Math.round(shooter.atk * 0.8)));
+        return;
+      }
+      if (kind === 'poison') {
+        damagePlayer(Math.max(3, Math.round(shooter.atk * 0.7)), shooter.name);
+        if (!hasSeal(state.player.shield, 'poison')) state.player.status.poison = 5;
+      } else if (kind === 'breath') {
+        damagePlayer(Math.max(8, Math.round(shooter.atk * 1.15 - getPlayerDef() * 0.3)), `${shooter.name}の炎`, { heavy: true });
+      } else {
+        damagePlayer(Math.max(3, Math.round(shooter.atk * 0.9 - getPlayerDef() * 0.4)), shooter.name);
+      }
+      return;
+    }
+
+    if (hitEnemy) {
+      const ff = !fromPlayer;
+      const src = ff ? 'friendly_fire' : 'player';
+      if (kind === 'arrow') {
+        const dmg = fromPlayer ? Math.round(getPlayerAtk() * 1.1 - hitEnemy.def * 0.5) : Math.round(shooter.atk * 0.8);
+        damageEnemy(hitEnemy, Math.max(2, dmg), { source: src });
+      } else if (kind === 'stone') {
+        damageEnemy(hitEnemy, Math.max(3, 5 + state.player.lv), { source: src });
+      } else if (kind === 'staff_fire') {
+        const dmg = Math.round(getPlayerAtk() * 1.6);
+        addLog(`火炎が${hitEnemy.name}を焼いた！`, 'warn');
+        damageEnemy(hitEnemy, dmg, { source: src });
+      } else if (kind === 'staff_blow') {
+        addLog(`${hitEnemy.name}を吹き飛ばした！`, 'info');
+        knockbackEntity(false, hitEnemy, dx, dy, 3);
+      } else if (kind === 'staff_swap') {
+        const tx = hitEnemy.x, ty = hitEnemy.y;
+        hitEnemy.x = state.player.x; hitEnemy.y = state.player.y;
+        hitEnemy.rx = hitEnemy.x; hitEnemy.ry = hitEnemy.y;
+        state.player.x = tx; state.player.y = ty;
+        fx.camX = tx; fx.camY = ty;
+        addLog(`${hitEnemy.name}と場所を入れ替えた！`, 'info');
+        updateVisibility();
+      } else if (kind === 'staff_para') {
+        hitEnemy.status.para = 99;
+        addLog(`${hitEnemy.name}を金縛りにした！`, 'info');
+        addFloat(hitEnemy.x, hitEnemy.y, '金縛り!', '#F878A8');
+      } else if (kind === 'throw_item' && item) {
+        if (item.kind === 'potion') {
+          hitEnemy.hp = Math.min(hitEnemy.maxHp, hitEnemy.hp + 20);
+          addLog(`${hitEnemy.name}に回復薬を当てた(回復した)`, 'info');
+        } else if (item.kind === 'hi_potion') {
+          hitEnemy.hp = hitEnemy.maxHp;
+          addLog(`${hitEnemy.name}が全快した…`, 'info');
+        } else if (item.kind === 'herb_warp') {
+          const np = randomFloorInRoom(pick(state.rooms), [state.stairs]);
+          hitEnemy.x = np.x; hitEnemy.y = np.y; hitEnemy.rx = np.x; hitEnemy.ry = np.y;
+          addLog(`${hitEnemy.name}を別部屋へ飛ばした！`, 'info');
+        } else if (item.kind === 'bread' || item.kind === 'meat') {
+          hitEnemy.status.sleep = 2;
+          addLog(`${hitEnemy.name}は食料に気を取られて怯んだ！`, 'heal');
+        } else {
+          damageEnemy(hitEnemy, Math.max(3, 4 + state.player.lv), { source: src });
+        }
+      } else {
+        damageEnemy(hitEnemy, Math.max(3, Math.round(shooter.atk * 0.8)), { source: src });
+      }
+      return;
+    }
+
+    // Missed — land on floor if thrown non-ammo item
+    if (kind === 'throw_item' && item && (lx !== sx || ly !== sy)) {
+      const tr = trapAt(lx, ly);
+      if (tr) {
+        addLog(`投げた${getItemDisplayName(item)}が罠に当たった！`, 'warn');
+        if (tr.kind === 'mine') triggerTrap(tr, 'player');
+      } else {
+        state.groundItems.push({ x: lx, y: ly, item });
+      }
+    }
+  }
+
+  function revealItem(kind) {
+    if (!state.identified[kind]) {
+      state.identified[kind] = true;
+      state.idCount = (state.idCount || 0) + 1;
+      if (state.idCount >= 5) unlockAch('idking');
+      Sound.se('id');
+      addLog(`【${ITEM_DEFS[kind].name}】だと判明した！`, 'info');
+    }
+  }
+
+  function useItem(uid, asThrow = false) {
+    const idx = state.bag.findIndex(b => b.uid === uid);
+    if (idx === -1) return;
+    const item = state.bag[idx];
+    const def = ITEM_DEFS[item.kind];
+    const p = state.player;
+
+    if (asThrow) {
+      closeModals();
+      if (def.stack) {
+        item.count--;
+        if (item.count <= 0) state.bag.splice(idx, 1);
+        fireProjectile(true, p, p.dirX, p.dirY, item.kind === 'arrow' ? 'arrow' : 'stone', item);
+      } else {
+        state.bag.splice(idx, 1);
+        fireProjectile(true, p, p.dirX, p.dirY, 'throw_item', item);
+      }
+      endPlayerTurn();
+      return;
+    }
+
+    if (def.cat === 'weapon') {
+      const old = p.weapon;
+      if (old && old.uid === item.uid) { addLog('すでに装備中だ', 'info'); return; }
+      if (old) {
+        const carry = Math.ceil(old.plus / 2);
+        if (carry > 0) {
+          item.plus += carry;
+          addLog(`強化値+${carry}を引き継いだ！`, 'heal');
+        }
+        if (old.seal && !item.seal) {
+          item.seal = old.seal;
+          addLog(`印${getSealObj(old.seal).tag}を継承した！`, 'warn');
+        }
+        state.bag.push(old);
+      }
+      p.weapon = item;
+      state.bag.splice(idx, 1);
+      addLog(`${getItemDisplayName(item)}を装備した`, 'heal');
+      Sound.se('use');
+      closeModals();
+      endPlayerTurn();
+      return;
+    }
+
+    if (def.cat === 'shield') {
+      const old = p.shield;
+      if (old && old.uid === item.uid) { addLog('すでに装備中だ', 'info'); return; }
+      if (old) {
+        const carry = Math.ceil(old.plus / 2);
+        if (carry > 0) {
+          item.plus += carry;
+          addLog(`強化値+${carry}を引き継いだ！`, 'heal');
+        }
+        if (old.seal && !item.seal) {
+          item.seal = old.seal;
+          addLog(`印${getSealObj(old.seal).tag}を継承した！`, 'warn');
+        }
+        state.bag.push(old);
+      }
+      p.shield = item;
+      state.bag.splice(idx, 1);
+      addLog(`${getItemDisplayName(item)}を装備した`, 'heal');
+      Sound.se('use');
+      closeModals();
+      endPlayerTurn();
+      return;
+    }
+
+    if (def.cat === 'ammo') {
+      closeModals();
+      item.count--;
+      if (item.count <= 0) state.bag.splice(idx, 1);
+      fireProjectile(true, p, p.dirX, p.dirY, item.kind === 'arrow' ? 'arrow' : 'stone', item);
+      endPlayerTurn();
+      return;
+    }
+
+    if (def.cat === 'staff') {
+      closeModals();
+      if (item.charges <= 0) {
+        addLog(`${def.name}の魔力は空だ…`, 'info');
+        return;
+      }
+      item.charges--;
+      fireProjectile(true, p, p.dirX, p.dirY, item.kind, item);
+      endPlayerTurn();
+      return;
+    }
+
+    // Consumables (potion / food / herb / scroll)
+    if (item.kind === 'scroll_id') {
+      const unids = state.bag.filter(b => b.uid !== item.uid && !isIdentified(b));
+      if (unids.length === 0) {
+        revealItem(item.kind);
+        state.bag.splice(idx, 1);
+        addLog('未識別アイテムはなかった', 'info');
+        closeModals();
+        endPlayerTurn();
+        return;
+      }
+      openSelectModal('鑑定するアイテムを選択', unids, (target) => {
+        revealItem(item.kind);
+        revealItem(target.kind);
+        const si = state.bag.findIndex(b => b.uid === item.uid);
+        if (si !== -1) state.bag.splice(si, 1);
+        closeModals();
+        endPlayerTurn();
+      });
+      return;
+    }
+
+    if (item.kind === 'scroll_synth') {
+      const eqList = state.bag.filter(b => b.uid !== item.uid && (b.kind === 'weapon' || b.kind === 'shield'));
+      if (eqList.length === 0) {
+        addLog('合成できる所持装備がない', 'info');
+        return;
+      }
+      openSelectModal('ベース装備に合成する素材を選択', eqList, (mat) => {
+        const isWep = mat.kind === 'weapon';
+        const base = isWep ? p.weapon : p.shield;
+        if (!base) { addLog(`先に${isWep ? '武器' : '盾'}を装備しよう`, 'warn'); return; }
+        base.plus += mat.plus;
+        if (mat.seal && !base.seal) base.seal = mat.seal;
+        state.bag = state.bag.filter(b => b.uid !== item.uid && b.uid !== mat.uid);
+        revealItem(item.kind);
+        addLog(`合成成功！ ${getItemDisplayName(base)}`, 'warn');
+        Sound.se('upgrade');
+        closeModals();
+        endPlayerTurn();
+      });
+      return;
+    }
+
+    revealItem(item.kind);
+    state.bag.splice(idx, 1);
+    Sound.se('use');
+
+    switch (item.kind) {
+      case 'potion': {
+        const heal = Math.max(20, Math.round(p.maxHp * 0.4));
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        p.status.poison = 0;
+        addFloat(p.x, p.y, `+${heal}`, '#58F058');
+        addLog(`HPが ${heal} 回復した！`, 'heal');
+        break;
+      }
+      case 'hi_potion': {
+        p.maxHp += 3;
+        p.hp = p.maxHp;
+        p.status.poison = 0;
+        addFloat(p.x, p.y, `MAX!`, '#58F058');
+        addLog('HP全快！ 最大HPが+3増えた！', 'heal');
+        break;
+      }
+      case 'bread': {
+        p.food = Math.min(p.maxFood, p.food + 50);
+        addLog('パンを食べた(満腹度+50)', 'heal');
+        break;
+      }
+      case 'meat': {
+        p.food = p.maxFood;
+        const heal = Math.max(10, Math.round(p.maxHp * 0.25));
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        addLog(`大きな肉を食べた！ 満腹全快・HP+${heal}`, 'heal');
+        break;
+      }
+      case 'herb_warp': {
+        const np = randomFloorInRoom(pick(state.rooms), [state.stairs]);
+        p.x = np.x; p.y = np.y; fx.camX = np.x; fx.camY = np.y;
+        addLog('別の部屋へワープした！', 'info');
+        updateVisibility();
+        break;
+      }
+      case 'scroll_fire': {
+        Sound.se('explode');
+        triggerShake(7, 260);
+        const dmg = Math.round(getPlayerAtk() * 2.5);
+        const rm = findRoomAt(state.rooms, p.x, p.y);
+        const targets = state.enemies.filter(e => {
+          const dist = Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y));
+          return dist <= 3 || (rm && findRoomAt([rm], e.x, e.y));
+        });
+        addLog(`火炎の巻物が炸裂！ (${targets.length}体に命中)`, 'warn');
+        for (const e of targets) damageEnemy(e, dmg, { silentSound: true });
+        break;
+      }
+      case 'scroll_bolt': {
+        Sound.se('explode');
+        triggerShake(6, 220);
+        const dmg = Math.round(getPlayerAtk() * 2.0);
+        const rm = findRoomAt(state.rooms, p.x, p.y);
+        const onWater = state.tiles[p.y][p.x] === TILE.WATER;
+        const targets = state.enemies.filter(e => {
+          const inRoom = rm && findRoomAt([rm], e.x, e.y);
+          const waterChain = onWater && state.tiles[e.y][e.x] === TILE.WATER;
+          return inRoom || waterChain || Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 2;
+        });
+        addLog(`雷鳴の巻物！${onWater ? ' 水上に連鎖した！' : ''} (${targets.length}体)`, 'info');
+        for (const e of targets) damageEnemy(e, onWater ? Math.round(dmg * 1.3) : dmg, { silentSound: true });
+        break;
+      }
+      case 'scroll_conf': {
+        const rm = findRoomAt(state.rooms, p.x, p.y);
+        const targets = state.enemies.filter(e => (rm && findRoomAt([rm], e.x, e.y)) || Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 3);
+        targets.forEach(e => { e.status.confuse = 7; addFloat(e.x, e.y, '混乱!', '#F8D800'); });
+        addLog(`${targets.length}体の魔物を混乱させた！`, 'info');
+        break;
+      }
+      case 'scroll_eye': {
+        state.clairvoyance = true;
+        state.traps.forEach(t => { t.revealed = true; });
+        updateVisibility();
+        addLog('千里眼！ フロアの全てが見通せる！', 'info');
+        break;
+      }
+      case 'scroll_wep': {
+        if (p.weapon) { p.weapon.plus++; addLog(`${getItemDisplayName(p.weapon)}が強化された！`, 'warn'); Sound.se('upgrade'); }
+        else addLog('武器を装備していなかった', 'info');
+        break;
+      }
+      case 'scroll_shd': {
+        if (p.shield) { p.shield.plus++; addLog(`${getItemDisplayName(p.shield)}が強化された！`, 'warn'); Sound.se('upgrade'); }
+        else addLog('盾を装備していなかった', 'info');
+        break;
+      }
+      case 'scroll_seal': {
+        if (p.weapon && !p.weapon.seal) {
+          p.weapon.seal = pick(WEP_SEALS).id;
+          addLog(`${getItemDisplayName(p.weapon)}に印が付いた！`, 'warn');
+          Sound.se('upgrade');
+        } else if (p.shield && !p.shield.seal) {
+          p.shield.seal = pick(SHD_SEALS).id;
+          addLog(`${getItemDisplayName(p.shield)}に印が付いた！`, 'warn');
+          Sound.se('upgrade');
+        } else {
+          addLog('印を付与できる空き装備がなかった', 'info');
+        }
+        break;
+      }
+    }
+
+    closeModals();
+    endPlayerTurn();
+  }
+
+  function dropItem(uid) {
+    const idx = state.bag.findIndex(b => b.uid === uid);
+    if (idx === -1) return;
+    const item = state.bag.splice(idx, 1)[0];
+    state.groundItems.push({ x: state.player.x, y: state.player.y, item });
+    addLog(`${getItemDisplayName(item)}を足元に置いた`, 'info');
+    renderBagModal();
+    renderUI();
+  }
+
+  function checkFootSpecial() {
+    const p = state.player;
+    const t = state.tiles[p.y][p.x];
+    if (t === TILE.SPRING) {
+      state.tiles[p.y][p.x] = TILE.SPRING_USED;
+      p.hp = p.maxHp;
+      p.status.poison = 0; p.status.confuse = 0; p.status.slow = 0; p.status.sleep = 0;
+      addLog('癒やしの泉でHPと状態異常が全快した！', 'heal');
+      Sound.se('levelup');
+    } else if (t === TILE.ANVIL) {
+      state.tiles[p.y][p.x] = TILE.ANVIL_USED;
+      if (p.weapon) { p.weapon.plus++; addLog(`鍛冶の金床で${getItemDisplayName(p.weapon)}が+1！`, 'warn'); Sound.se('upgrade'); }
+      else if (p.shield) { p.shield.plus++; addLog(`鍛冶の金床で${getItemDisplayName(p.shield)}が+1！`, 'warn'); Sound.se('upgrade'); }
+      else addLog('装備がなかったので何も強化できなかった', 'info');
+    }
+
+    const tr = trapAt(p.x, p.y);
+    if (tr) triggerTrap(tr, 'player');
+
+    // Auto pickup items / gold
+    const gIdx = state.groundItems.findIndex(g => g.x === p.x && g.y === p.y);
+    if (gIdx !== -1) {
+      const g = state.groundItems[gIdx];
+      if (g.gold) {
+        state.gold += g.gold;
+        if (state.gold >= 500) unlockAch('rich');
+        state.groundItems.splice(gIdx, 1);
+        addLog(`${g.gold}Gを拾った`, 'warn');
+        Sound.se('gold');
+      } else if (g.item) {
+        if (addItemToBag(g.item)) {
+          state.groundItems.splice(gIdx, 1);
+          addLog(`${getItemDisplayName(g.item)}を拾った`, 'info');
+          Sound.se('pickup');
+        } else {
+          addLog(`所持品がいっぱい！ ${getItemDisplayName(g.item)}は足元にある`, 'warn');
+        }
+      }
+    }
+
+    // Shop item prompt
+    const si = shopItemAt(p.x, p.y);
+    if (si) {
+      openShopModal(si);
+    }
+
+    // Monster house trigger
+    const rm = findRoomAt(state.rooms, p.x, p.y);
+    if (rm && rm.kind === 'monster_house' && !state.mhTriggered) {
+      state.mhTriggered = true;
+      Sound.se('mhouse');
+      triggerShake(6, 280);
+      addLog('モンスターハウスだ！！ 魔物たちが目を覚ました！', 'danger');
+      for (const e of state.enemies) {
+        if (findRoomAt([rm], e.x, e.y)) e.aiState = 'HUNT';
+      }
+      unlockAch('mhouse');
+    }
+  }
+
+  function playerStep(dx, dy) {
+    if (!state || state.ended || modalOpen) return;
+    Sound.ensure();
+    const p = state.player;
+    p.dirX = dx; p.dirY = dy;
+
+    if (turnOnlyMode) {
+      renderUI();
+      return;
+    }
+
+    if (throwMode) {
+      throwMode = false;
+      updateThrowBanner();
+      const ammo = state.bag.find(b => b.kind === 'stone' || b.kind === 'arrow');
+      if (ammo) useItem(ammo.uid, true);
+      else addLog('投げる矢・石がない(所持品から選んで投擲可)', 'info');
+      return;
+    }
+
+    if (p.status.sleep > 0) {
+      addLog('眠っていて動けない！', 'info');
+      endPlayerTurn();
+      return;
+    }
+
+    const md = applyDirectionConfusion(dx, dy, p.status.confuse > 0);
+    dx = md.dx; dy = md.dy;
+    const nx = p.x + dx, ny = p.y + dy;
+    if (!inBounds(nx, ny)) return;
+
+    const target = enemyAt(nx, ny);
+    if (target) {
+      if (!canCornerMove(p.x, p.y, dx, dy)) return;
+      playerMelee(target);
+      endPlayerTurn();
+      return;
+    }
+
+    if (!canCornerMove(p.x, p.y, dx, dy) || isWallTile(state.tiles[ny][nx])) {
+      Sound.se('miss');
+      return;
+    }
+
+    p.x = nx; p.y = ny;
+    Sound.se('step');
+    checkFootSpecial();
+    updateVisibility();
+    endPlayerTurn();
+  }
+
+  function playerFireFirst() {
+    if (!state || state.ended || modalOpen) return;
+    Sound.ensure();
+    const p = state.player;
+    const proj = state.bag.find(b => b.kind === 'arrow' || b.kind === 'stone' || (ITEM_DEFS[b.kind].cat === 'staff' && b.charges > 0));
+    if (!proj) {
+      addLog('発射できる矢・石・杖がない', 'info');
+      renderUI();
+      return;
+    }
+    useItem(proj.uid, false);
+  }
+
+  function playerWaitOrInspect() {
+    if (!state || state.ended || modalOpen) return;
+    Sound.ensure();
+    const p = state.player;
+    let foundTrap = false;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tr = trapAt(p.x + dx, p.y + dy);
+        if (tr && !tr.revealed) { tr.revealed = true; foundTrap = true; }
+      }
+    }
+    if (foundTrap) addLog('足元を調べて隠し罠を見つけた！', 'warn');
+    if (p.x === state.stairs.x && p.y === state.stairs.y) {
+      addLog(state.stairs.locked ? 'ボスを倒すまで階段は封印されている！' : '階段の上だ。[階段]ボタンかEnterで降りられる', 'info');
+    }
+    endPlayerTurn();
+  }
+
+  function playerRest() {
+    if (!state || state.ended || modalOpen) return;
+    Sound.ensure();
+    const p = state.player;
+    let steps = 0;
+    for (let i = 0; i < 40; i++) {
+      if (state.ended || p.hp >= p.maxHp || p.food <= 15 || p.status.poison > 0 || p.status.confuse > 0) break;
+      const danger = state.enemies.some(e => state.visible[e.y][e.x] && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 6);
+      if (danger) { addLog('敵を感知したので休息を中断した', 'warn'); break; }
+      endPlayerTurn(true);
+      steps++;
+    }
+    if (steps > 0) addLog(`${steps}ターン休息した`, 'info');
+    renderUI();
+    saveGame();
+  }
+
+  function playerDescend() {
+    if (!state || state.ended || modalOpen) return;
+    Sound.ensure();
+    const p = state.player;
+    if (p.x !== state.stairs.x || p.y !== state.stairs.y) {
+      addLog('ここは階段ではない', 'info');
+      renderUI();
+      return;
+    }
+    if (state.stairs.locked) {
+      addLog('まだボスが生きている！ 討伐して階段を開けろ！', 'danger');
+      renderUI();
+      return;
+    }
+    if (state.floor >= MAX_FLOORS) {
+      finishGame(true);
+      return;
+    }
+    state.floor++;
+    Sound.se('stairs');
+    addLog(`${state.floor}F 【${getBiome(state.floor).name}】 に到着した`, 'warn');
+    generateFloor(state.floor);
+    updateBgmForState();
+    saveGame();
+    renderUI();
+  }
+
+  function endPlayerTurn(silent = false) {
+    if (state.ended) { renderUI(); return; }
+    const p = state.player;
+    state.turn++;
+
+    // Status ticks
+    if (p.status.poison > 0) {
+      p.status.poison--;
+      const pd = Math.max(1, Math.round(p.maxHp * 0.05));
+      p.hp = Math.max(0, p.hp - pd);
+      addFloat(p.x, p.y, `毒-${pd}`, '#C060FF');
+      if (p.hp <= 0) { finishGame(false, '毒に倒れた'); return; }
+    } else if (p.hp < p.maxHp && p.food > 0) {
+      const regen = Math.max(1, Math.round(p.maxHp * 0.02));
+      p.hp = Math.min(p.maxHp, p.hp + regen);
+    }
+
+    if (p.status.confuse > 0) p.status.confuse--;
+    if (p.status.sleep > 0) p.status.sleep--;
+    if (p.status.slow > 0) p.status.slow--;
+    if (p.status.atk > 0) p.status.atk--;
+
+    // Hunger (every 12 turns, doubled if [belly] seal)
+    const hungerStep = hasSeal(p.shield, 'belly') ? 24 : 12;
+    if (state.turn % hungerStep === 0) {
+      p.food = Math.max(0, p.food - 1);
+      if (p.food === 15) addLog('お腹が空いてきた…', 'warn');
+    }
+    if (p.food <= 0) {
+      p.hp = Math.max(0, p.hp - 1);
+      if (p.hp <= 0) { finishGame(false, '空腹で力尽きた'); return; }
+    }
+
+    // Enemy turns
+    runEnemiesTurn();
+
+    updateVisibility();
+    if (!silent) {
+      saveGame();
+      renderUI();
+    }
+  }
+
+  function runEnemiesTurn() {
+    const p = state.player;
+    const list = [...state.enemies];
+    for (const e of list) {
+      if (state.ended || !state.enemies.includes(e)) continue;
+      if (e.status.para > 0) continue;
+      if (e.status.sleep > 0) { e.status.sleep--; continue; }
+      if (e.status.poison > 0) {
+        e.status.poison--;
+        damageEnemy(e, Math.max(2, Math.round(e.maxHp * 0.06)), { silentSound: true, source: 'trap' });
+        if (!state.enemies.includes(e)) continue;
+      }
+      if (e.status.confuse > 0) e.status.confuse--;
+      if (e.status.slow > 0) {
+        e.status.slow--;
+        e.slowTick = (e.slowTick + 1) % 2;
+        if (e.slowTick === 1) continue;
+      }
+
+      const def = MONSTER_DEFS.find(m => m.id === e.defId);
+      const dist = Math.max(Math.abs(p.x - e.x), Math.abs(p.y - e.y));
+      const actions = (def.doubleChance && rand() < def.doubleChance) ? 2 : 1;
+
+      for (let a = 0; a < actions; a++) {
+        if (state.ended || !state.enemies.includes(e)) break;
+
+        // Execute telegraphed attack first
+        if (e.telegraph) {
+          const tg = e.telegraph;
+          e.telegraph = null;
+          Sound.se('explode');
+          triggerShake(6, 200);
+          addLog(`${e.name}の${tg.type === 'breath' ? '炎ブレス' : '強攻撃'}！`, 'danger');
+          for (const c of tg.cells) {
+            if (p.x === c.x && p.y === c.y) {
+              damagePlayer(Math.round(e.atk * 1.45 - getPlayerDef() * 0.35), `${e.name}の強攻撃`, { heavy: true });
+            }
+            const other = enemyAt(c.x, c.y);
+            if (other && other !== e) damageEnemy(other, Math.round(e.atk * 0.9), { source: 'friendly_fire', silentSound: true });
+          }
+          continue;
+        }
+
+        // AI state transitions
+        if (e.aiState === 'SLEEP') {
+          if (dist <= 2) { e.aiState = 'HUNT'; addLog(`${e.name}が目を覚ました！`, 'warn'); }
+          else continue;
+        }
+        if (e.aiState === 'FLEE' || (e.hp < e.maxHp * 0.25 && def.thief)) {
+          moveEnemyAway(e);
+          continue;
+        }
+        if (dist <= 6 || state.visible[e.y][e.x]) e.aiState = 'HUNT';
+
+        // Heavy telegraph (Ogre)
+        if (def.heavyTelegraph && dist <= 1 && rand() < 0.35) {
+          e.telegraph = { type: 'heavy', cells: [{ x: p.x, y: p.y }] };
+          addLog(`${e.name}が大振りな一撃を構えた！`, 'danger');
+          continue;
+        }
+
+        // Boss breath telegraph
+        if (e.boss && dist <= 5 && (e.x === p.x || e.y === p.y) && rand() < (e.phase2 ? 0.45 : 0.32)) {
+          const bdx = Math.sign(p.x - e.x), bdy = Math.sign(p.y - e.y);
+          const cells = [];
+          for (let s = 1; s <= 5; s++) {
+            const bx = e.x + bdx * s, by = e.y + bdy * s;
+            if (!inBounds(bx, by) || isWallTile(state.tiles[by][bx])) break;
+            cells.push({ x: bx, y: by });
+          }
+          if (cells.length) {
+            e.telegraph = { type: 'breath', cells };
+            addLog(`${e.name}が炎を吸い込んでいる！`, 'danger');
+            continue;
+          }
+        }
+
+        // Ranged enemy attack
+        if (def.ranged && !e.boss && dist <= def.range && (e.x === p.x || e.y === p.y) && rand() < 0.55) {
+          const rdx = Math.sign(p.x - e.x), rdy = Math.sign(p.y - e.y);
+          fireProjectile(false, e, rdx, rdy, def.ranged);
+          continue;
+        }
+
+        // Adjacent melee
+        if (dist === 1 && canCornerMove(e.x, e.y, p.x - e.x, p.y - e.y)) {
+          enemyMelee(e, def);
+          continue;
+        }
+
+        // Movement
+        if (e.status.confuse > 0) {
+          const cd = applyDirectionConfusion(0, 0, true);
+          tryMoveEnemy(e, cd.dx, cd.dy, !!def.wallPass);
+        } else if (def.ranged && dist <= 2) {
+          moveEnemyAway(e);
+        } else if (e.aiState === 'HUNT') {
+          const dx = Math.sign(p.x - e.x), dy = Math.sign(p.y - e.y);
+          if (!tryMoveEnemy(e, dx, dy, !!def.wallPass)) {
+            if (!tryMoveEnemy(e, dx, 0, !!def.wallPass)) {
+              tryMoveEnemy(e, 0, dy, !!def.wallPass);
+            }
+          }
+        } else {
+          const cd = applyDirectionConfusion(0, 0, true);
+          tryMoveEnemy(e, cd.dx, cd.dy, !!def.wallPass);
+        }
+      }
+    }
+  }
+
+  function enemyMelee(e, def) {
+    const p = state.player;
+    fx.lunge = { who: e.id, dx: p.x - e.x, dy: p.y - e.y, t: 0 };
+    const raw = e.atk - getPlayerDef() + randInt(-1, 1);
+    const dmg = Math.max(1, Math.round(raw));
+    damagePlayer(dmg, e.name);
+    if (state.ended) return;
+
+    if (def.sleepChance && rand() < def.sleepChance) {
+      p.status.sleep = 3;
+      addLog('睡眠胞子で眠ってしまった！', 'danger');
+    }
+    if (def.acidChance && rand() < def.acidChance) {
+      if (hasSeal(p.shield, 'rust')) {
+        addLog('盾の[錆]印で酸を防いだ！', 'info');
+      } else if (p.weapon && p.weapon.plus > 0) {
+        p.weapon.plus--;
+        addLog(`酸で${p.weapon.name}が錆びて-1された！`, 'danger');
+      }
+    }
+    if (def.knockback && rand() < 0.45) {
+      addLog(`${e.name}の突進で吹き飛ばされた！`, 'danger');
+      knockbackEntity(true, p, Math.sign(p.x - e.x), Math.sign(p.y - e.y), def.knockback);
+    }
+    if (def.thief && e.aiState !== 'FLEE') {
+      if (state.gold > 0 && rand() < 0.6) {
+        const stolen = Math.min(state.gold, randInt(15, 40));
+        state.gold -= stolen;
+        e.stolenGold += stolen;
+        addLog(`${e.name}に ${stolen}G を盗まれた！`, 'danger');
+      } else if (state.bag.length > 0) {
+        const it = state.bag.splice(Math.floor(rand() * state.bag.length), 1)[0];
+        e.stolenItems.push(it);
+        addLog(`${e.name}に ${getItemDisplayName(it)} を盗まれた！`, 'danger');
+      }
+      e.aiState = 'FLEE';
+    }
+  }
+
+  function tryMoveEnemy(e, dx, dy, wallPass) {
+    if (dx === 0 && dy === 0) return false;
+    const nx = e.x + dx, ny = e.y + dy;
+    if (!inBounds(nx, ny)) return false;
+    if (!wallPass && (isWallTile(state.tiles[ny][nx]) || !canCornerMove(e.x, e.y, dx, dy))) return false;
+    if (enemyAt(nx, ny) || (state.player.x === nx && state.player.y === ny)) return false;
+    e.x = nx; e.y = ny;
+    const tr = trapAt(nx, ny);
+    if (tr && !wallPass) triggerTrap(tr, e);
+    return true;
+  }
+
+  function moveEnemyAway(e) {
+    const p = state.player;
+    const dx = Math.sign(e.x - p.x), dy = Math.sign(e.y - p.y);
+    if (!tryMoveEnemy(e, dx, dy, false)) {
+      if (!tryMoveEnemy(e, dx, 0, false)) tryMoveEnemy(e, 0, dy, false);
+    }
+  }
+
+  /* =========================================================
+     10. RENDERER (2.5D WALLS, FOG, MINIMAP, FX, JUICE)
+     ========================================================= */
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  let animTime = 0;
+  let lastFrame = 0;
+  let rafId = null;
+
+  function resizeCanvas() {
+    const wrap = document.getElementById('map-canvas-wrap');
+    if (!wrap) return;
+    const size = Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight));
+    const displaySize = Math.max(216, size);
+    canvas.style.width = `${displaySize}px`;
+    canvas.style.height = `${displaySize}px`;
+    if (canvas.width !== BASE_CANVAS || canvas.height !== BASE_CANVAS) {
+      canvas.width = BASE_CANVAS;
+      canvas.height = BASE_CANVAS;
+    }
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  function tileHash(x, y) {
+    return ((x * 374761393 + y * 668265263) ^ (x * y * 127)) >>> 0;
+  }
+
+  function drawBiomeTile(x, y, sx, sy, biome, animFrame) {
+    const t = state.tiles[y][x];
+    const h = tileHash(x, y);
+
+    if (isWallTile(t)) {
+      const southIsFloor = inBounds(x, y + 1) && isWalkableTile(state.tiles[y + 1][x]);
+      if (southIsFloor) {
+        // 2.5D front wall face
+        ctx.fillStyle = biome.wallTop;
+        ctx.fillRect(sx, sy, RENDER_TILE, 10);
+        ctx.fillStyle = biome.wallEdge;
+        ctx.fillRect(sx, sy + 10, RENDER_TILE, 2);
+        ctx.fillStyle = biome.wallFront;
+        ctx.fillRect(sx, sy + 12, RENDER_TILE, 20);
+        ctx.fillStyle = biome.wallBrick;
+        ctx.fillRect(sx, sy + 20, RENDER_TILE, 2);
+        ctx.fillRect(sx + 8, sy + 12, 2, 8);
+        ctx.fillRect(sx + 22, sy + 22, 2, 10);
+      } else {
+        // Top of wall
+        ctx.fillStyle = biome.wallTop;
+        ctx.fillRect(sx, sy, RENDER_TILE, RENDER_TILE);
+        if ((h & 7) === 0) {
+          ctx.fillStyle = biome.wallFront;
+          ctx.fillRect(sx + 6, sy + 6, 4, 4);
+        }
+        // Highlight edge bordering floor
+        ctx.fillStyle = biome.wallEdge;
+        if (inBounds(x - 1, y) && isWalkableTile(state.tiles[y][x - 1])) ctx.fillRect(sx, sy, 2, RENDER_TILE);
+        if (inBounds(x + 1, y) && isWalkableTile(state.tiles[y][x + 1])) ctx.fillRect(sx + RENDER_TILE - 2, sy, 2, RENDER_TILE);
+        if (inBounds(x, y - 1) && isWalkableTile(state.tiles[y - 1][x])) ctx.fillRect(sx, sy, RENDER_TILE, 2);
+      }
+      if (t === TILE.CRACK) {
+        ctx.fillStyle = '#0F0F0F';
+        ctx.fillRect(sx + 10, sy + 8, 2, 10);
+        ctx.fillRect(sx + 12, sy + 14, 6, 2);
+        ctx.fillRect(sx + 18, sy + 16, 2, 10);
+      }
+      return;
+    }
+
+    // Floor base
+    ctx.fillStyle = (h & 1) === 0 ? biome.floorBase : biome.floorAlt;
+    ctx.fillRect(sx, sy, RENDER_TILE, RENDER_TILE);
+
+    // Subtle floor variation
+    if ((h % 5) === 0) {
+      ctx.fillStyle = biome.floorSpeck;
+      ctx.fillRect(sx + (h % 18) + 4, sy + ((h >> 3) % 18) + 4, 4, 2);
+    } else if ((h % 7) === 0) {
+      ctx.fillStyle = biome.floorSpeck;
+      ctx.fillRect(sx + 10, sy + 14, 2, 4);
+      ctx.fillRect(sx + 20, sy + 10, 2, 2);
+    }
+
+    // Special terrain
+    if (t === TILE.WATER) {
+      ctx.fillStyle = biome.waterBase;
+      ctx.fillRect(sx, sy, RENDER_TILE, RENDER_TILE);
+      ctx.fillStyle = biome.waterAlt;
+      const waveOff = animFrame === 0 ? 4 : 10;
+      ctx.fillRect(sx + waveOff, sy + 8, 10, 2);
+      ctx.fillRect(sx + 20 - waveOff, sy + 20, 10, 2);
+    } else if (t === TILE.SPRING) {
+      ctx.drawImage(spriteCache.items.spring, sx, sy);
+    } else if (t === TILE.ANVIL) {
+      ctx.drawImage(spriteCache.items.anvil, sx, sy);
+    } else if (t === TILE.SPRING_USED || t === TILE.ANVIL_USED) {
+      ctx.fillStyle = '#404050';
+      ctx.fillRect(sx + 8, sy + 10, 16, 12);
+    }
+  }
+
+  function renderFrame(dt) {
+    if (!state) return;
+    animTime += dt;
+    const animFrame = Math.floor(animTime / 450) % 2;
+    const biome = getBiome(state.floor);
+
+    // Smooth camera lerp
+    const lerpSpeed = Math.min(1, dt * 0.018);
+    fx.camX += (state.player.x - fx.camX) * lerpSpeed;
+    fx.camY += (state.player.y - fx.camY) * lerpSpeed;
+
+    // Smooth enemy interpolation
+    for (const e of state.enemies) {
+      e.rx += (e.x - e.rx) * lerpSpeed;
+      e.ry += (e.y - e.ry) * lerpSpeed;
+    }
+
+    // Decay flashes & shake
+    if (fx.shakeT > 0) fx.shakeT = Math.max(0, fx.shakeT - dt);
+    if (fx.lunge) {
+      fx.lunge.t += dt;
+      if (fx.lunge.t >= 110) fx.lunge = null;
+    }
+    for (const k of Object.keys(fx.flashes)) {
+      fx.flashes[k] -= dt;
+      if (fx.flashes[k] <= 0) delete fx.flashes[k];
+    }
+
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, BASE_CANVAS, BASE_CANVAS);
+
+    ctx.save();
+    if (fx.shakeT > 0) {
+      const sx = (Math.random() - 0.5) * 2 * fx.shakeMag;
+      const sy = (Math.random() - 0.5) * 2 * fx.shakeMag;
+      ctx.translate(Math.round(sx), Math.round(sy));
+    }
+
+    const half = Math.floor(VIEW_TILES / 2);
+    const originX = fx.camX - half;
+    const originY = fx.camY - half;
+
+    // Draw visible map tiles
+    const startTx = Math.floor(originX) - 1;
+    const endTx = Math.ceil(originX) + VIEW_TILES + 1;
+    const startTy = Math.floor(originY) - 1;
+    const endTy = Math.ceil(originY) + VIEW_TILES + 1;
+
+    for (let ty = startTy; ty <= endTy; ty++) {
+      for (let tx = startTx; tx <= endTx; tx++) {
+        if (!inBounds(tx, ty)) continue;
+        if (!state.explored[ty][tx]) continue;
+        const sx = Math.round((tx - originX) * RENDER_TILE);
+        const sy = Math.round((ty - originY) * RENDER_TILE);
+        drawBiomeTile(tx, ty, sx, sy, biome, animFrame);
+        if (!state.visible[ty][tx]) {
+          ctx.fillStyle = 'rgba(0,0,0,0.58)';
+          ctx.fillRect(sx, sy, RENDER_TILE, RENDER_TILE);
+        }
+      }
+    }
+
+    // Stairs
+    if (state.explored[state.stairs.y][state.stairs.x]) {
+      const sx = Math.round((state.stairs.x - originX) * RENDER_TILE);
+      const sy = Math.round((state.stairs.y - originY) * RENDER_TILE);
+      ctx.drawImage(spriteCache.items.stairs, sx, sy);
+      if (state.stairs.locked) {
+        ctx.fillStyle = 'rgba(216,40,0,0.45)';
+        ctx.fillRect(sx + 2, sy + 2, RENDER_TILE - 4, RENDER_TILE - 4);
+      }
+    }
+
+    // Revealed traps
+    for (const tr of state.traps) {
+      if (!tr.revealed || tr.triggered || !state.explored[tr.y][tr.x]) continue;
+      const sx = Math.round((tr.x - originX) * RENDER_TILE);
+      const sy = Math.round((tr.y - originY) * RENDER_TILE);
+      const spr = spriteCache.items[tr.kind === 'mine' ? 'trap_mine' : 'trap'];
+      ctx.drawImage(spr, sx, sy);
+    }
+
+    // Ground items & gold
+    for (const g of state.groundItems) {
+      if (!state.visible[g.y][g.x]) continue;
+      const sx = Math.round((g.x - originX) * RENDER_TILE);
+      const sy = Math.round((g.y - originY) * RENDER_TILE);
+      const sprKey = g.gold ? 'gold' : ITEM_DEFS[g.item.kind].spr;
+      ctx.drawImage(spriteCache.items[sprKey], sx, sy);
+    }
+
+    // Shopkeeper NPC inside shop room
+    if (state.shopRoom) {
+      const skX = state.shopRoom.x;
+      const skY = state.shopRoom.y;
+      if (state.visible[skY] && state.visible[skY][skX]) {
+        const sx = Math.round((skX - originX) * RENDER_TILE);
+        const sy = Math.round((skY - originY) * RENDER_TILE);
+        ctx.drawImage(spriteCache.items.shopkeeper, sx, sy);
+      }
+    }
+
+    // Shop items
+    for (const si of state.shopItems) {
+      if (!state.visible[si.y][si.x]) continue;
+      const sx = Math.round((si.x - originX) * RENDER_TILE);
+      const sy = Math.round((si.y - originY) * RENDER_TILE);
+      ctx.drawImage(spriteCache.items[ITEM_DEFS[si.item.kind].spr], sx, sy);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(sx + 2, sy + 22, 28, 9);
+      ctx.fillStyle = '#F8D800';
+      ctx.font = 'bold 8px monospace';
+      ctx.fillText(`${si.item.price}G`, sx + 3, sy + 29);
+    }
+
+    // Enemy telegraphs (red blinking border)
+    const blinkOn = Math.floor(animTime / 200) % 2 === 0;
+    for (const e of state.enemies) {
+      if (!e.telegraph) continue;
+      for (const c of e.telegraph.cells) {
+        const sx = Math.round((c.x - originX) * RENDER_TILE);
+        const sy = Math.round((c.y - originY) * RENDER_TILE);
+        ctx.fillStyle = blinkOn ? 'rgba(216,40,0,0.42)' : 'rgba(248,120,0,0.22)';
+        ctx.fillRect(sx, sy, RENDER_TILE, RENDER_TILE);
+        ctx.strokeStyle = blinkOn ? '#FF4020' : '#F8D800';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(sx + 1, sy + 1, RENDER_TILE - 2, RENDER_TILE - 2);
+      }
+    }
+
+    // Enemies
+    for (const e of state.enemies) {
+      if (!state.visible[e.y][e.x]) continue;
+      let sx = Math.round((e.rx - originX) * RENDER_TILE);
+      let sy = Math.round((e.ry - originY) * RENDER_TILE);
+      if (fx.lunge && fx.lunge.who === e.id) {
+        const k = Math.sin((fx.lunge.t / 110) * Math.PI);
+        sx += Math.round(fx.lunge.dx * 7 * k);
+        sy += Math.round(fx.lunge.dy * 7 * k);
+      }
+      const img = getEnemySprite(e.defId, getLoop(state.floor), animFrame);
+      if (fx.flashes[e.id]) {
+        ctx.fillStyle = '#FCFCFC';
+        ctx.fillRect(sx + 4, sy + 4, 24, 24);
+      } else {
+        ctx.drawImage(img, sx, sy);
+      }
+      // Enemy HP bar
+      if (e.hp < e.maxHp || e.boss) {
+        const ratio = clamp(e.hp / e.maxHp, 0, 1);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(sx + 3, sy - 3, 26, 4);
+        ctx.fillStyle = e.boss ? '#F8D800' : '#D82800';
+        ctx.fillRect(sx + 4, sy - 2, Math.round(24 * ratio), 2);
+      }
+      if (e.aiState === 'SLEEP') {
+        ctx.fillStyle = '#3CBCFC';
+        ctx.font = 'bold 9px monospace';
+        ctx.fillText('Z', sx + 22, sy + 6);
+      }
+    }
+
+    // Player
+    const p = state.player;
+    let psx = Math.round((p.x - originX) * RENDER_TILE);
+    let psy = Math.round((p.y - originY) * RENDER_TILE);
+    if (fx.lunge && fx.lunge.who === 'player') {
+      const k = Math.sin((fx.lunge.t / 110) * Math.PI);
+      psx += Math.round(fx.lunge.dx * 8 * k);
+      psy += Math.round(fx.lunge.dy * 8 * k);
+    }
+    if (fx.flashes['player']) {
+      ctx.fillStyle = '#FCFCFC';
+      ctx.fillRect(psx + 4, psy + 4, 24, 24);
+    } else {
+      ctx.drawImage(spriteCache.hero[animFrame], psx, psy);
+    }
+
+    // Facing indicator arrow
+    const fxA = psx + 16 + p.dirX * 15;
+    const fyA = psy + 16 + p.dirY * 15;
+    ctx.fillStyle = '#F8D800';
+    ctx.fillRect(Math.round(fxA - 2), Math.round(fyA - 2), 4, 4);
+
+    // Torch glow in dark biomes
+    if (biome.dark) {
+      const pulse = 1 + Math.sin(animTime * 0.006) * 0.05;
+      const gx = psx + 16, gy = psy + 16;
+      const grad = ctx.createRadialGradient(gx, gy, 24, gx, gy, 150 * pulse);
+      grad.addColorStop(0, 'rgba(248,180,80,0.08)');
+      grad.addColorStop(0.55, 'rgba(0,0,0,0.0)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.45)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, BASE_CANVAS, BASE_CANVAS);
+    }
+
+    // Ambient particles
+    ctx.fillStyle = biome.pColor;
+    for (const pt of fx.particles) {
+      pt.x += (pt.vx + Math.sin(animTime * 0.002 + pt.phase) * 6) * (dt / 1000);
+      pt.y += pt.vy * (dt / 1000);
+      if (pt.x < 0) pt.x += BASE_CANVAS;
+      if (pt.x > BASE_CANVAS) pt.x -= BASE_CANVAS;
+      if (pt.y < 0) pt.y += BASE_CANVAS;
+      if (pt.y > BASE_CANVAS) pt.y -= BASE_CANVAS;
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+    }
+    ctx.globalAlpha = 1;
+
+    // Projectiles
+    for (let i = fx.projectiles.length - 1; i >= 0; i--) {
+      const pr = fx.projectiles[i];
+      pr.t += dt;
+      const ratio = clamp(pr.t / pr.dur, 0, 1);
+      const px = pr.x0 + (pr.x1 - pr.x0) * ratio;
+      const py = pr.y0 + (pr.y1 - pr.y0) * ratio;
+      const sx = Math.round((px - originX) * RENDER_TILE) + 16;
+      const sy = Math.round((py - originY) * RENDER_TILE) + 16;
+      if (pr.spr && spriteCache.items[pr.spr]) {
+        ctx.drawImage(spriteCache.items[pr.spr], sx - 12, sy - 12, 24, 24);
+      } else {
+        ctx.fillStyle = pr.color;
+        ctx.fillRect(sx - 4, sy - 4, 8, 8);
+      }
+      if (ratio >= 1) fx.projectiles.splice(i, 1);
+    }
+
+    // Floating texts
+    for (let i = fx.floats.length - 1; i >= 0; i--) {
+      const f = fx.floats[i];
+      f.life += dt;
+      const ratio = f.life / f.maxLife;
+      const sx = Math.round((f.wx - originX) * RENDER_TILE) + 16;
+      const sy = Math.round((f.wy - originY) * RENDER_TILE) + 4 - Math.round(ratio * 22);
+      ctx.globalAlpha = Math.max(0, 1 - ratio * 0.8);
+      ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#000';
+      ctx.fillText(f.text, sx + 1, sy + 1);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, sx, sy);
+      ctx.textAlign = 'left';
+      ctx.globalAlpha = 1;
+      if (f.life >= f.maxLife) fx.floats.splice(i, 1);
+    }
+
+    ctx.restore();
+
+    // Semi-transparent minimap (top-right corner)
+    drawMinimap();
+  }
+
+  function drawMinimap() {
+    const scale = 2;
+    const mw = MAP_W * scale;
+    const mh = MAP_H * scale;
+    const mx = BASE_CANVAS - mw - 4;
+    const my = 4;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.68)';
+    ctx.fillRect(mx - 1, my - 1, mw + 2, mh + 2);
+    ctx.strokeStyle = 'rgba(252,252,252,0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(mx - 1, my - 1, mw + 2, mh + 2);
+
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        if (!state.explored[y][x]) continue;
+        const t = state.tiles[y][x];
+        if (isWallTile(t)) ctx.fillStyle = 'rgba(110,110,140,0.55)';
+        else if (t === TILE.WATER) ctx.fillStyle = 'rgba(60,188,252,0.65)';
+        else ctx.fillStyle = 'rgba(210,210,230,0.5)';
+        ctx.fillRect(mx + x * scale, my + y * scale, scale, scale);
+      }
+    }
+
+    // Shop marker
+    if (state.shopRoom && state.explored[state.shopRoom.y][state.shopRoom.x]) {
+      ctx.fillStyle = '#F8D800';
+      ctx.fillRect(mx + Math.floor(state.shopRoom.x + state.shopRoom.w / 2) * scale, my + Math.floor(state.shopRoom.y + state.shopRoom.h / 2) * scale, 3, 3);
+    }
+    // Stairs
+    if (state.explored[state.stairs.y][state.stairs.x]) {
+      ctx.fillStyle = state.stairs.locked ? '#D82800' : '#3CBCFC';
+      ctx.fillRect(mx + state.stairs.x * scale - 1, my + state.stairs.y * scale - 1, 4, 4);
+    }
+    // Items
+    ctx.fillStyle = '#F8D800';
+    for (const g of state.groundItems) {
+      if (state.visible[g.y][g.x]) ctx.fillRect(mx + g.x * scale, my + g.y * scale, 2, 2);
+    }
+    // Enemies
+    ctx.fillStyle = '#FF4020';
+    for (const e of state.enemies) {
+      if (state.visible[e.y][e.x]) ctx.fillRect(mx + e.x * scale, my + e.y * scale, 2, 2);
+    }
+    // Player blink
+    if (Math.floor(animTime / 280) % 2 === 0) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(mx + state.player.x * scale - 1, my + state.player.y * scale - 1, 3, 3);
+    }
+  }
+
+  function gameLoop(ts) {
+    if (!lastFrame) lastFrame = ts;
+    const dt = Math.min(80, ts - lastFrame);
+    lastFrame = ts;
+    renderFrame(dt);
+    rafId = requestAnimationFrame(gameLoop);
+  }
+
+  /* =========================================================
+     11. SAVE / LOAD / RECORDS / ENDING
+     ========================================================= */
+  function saveGame() {
+    if (!state || state.ended) return;
+    try {
+      const payload = { version: SAVE_VERSION, itemUid, state };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function clearSave() {
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  }
+
+  function hasSave() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      return d && d.version === SAVE_VERSION && d.state && !d.state.ended;
+    } catch (e) { return false; }
+  }
+
+  function loadGame() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (!d || d.version !== SAVE_VERSION || !d.state) return false;
+      itemUid = d.itemUid || 100;
+      state = d.state;
+      rng = mulberry32((state.seed + state.turn * 31) >>> 0);
+      skipAnimations();
+      initParticles(getBiome(state.floor));
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function loadRecords() {
+    try {
+      const d = JSON.parse(localStorage.getItem(REC_KEY) || '[]');
+      return Array.isArray(d) ? d : [];
+    } catch (e) { return []; }
+  }
+
+  function saveRecord(cleared) {
+    const p = state.player;
+    const score = state.floor * 200 + state.kills * 25 + state.gold + p.lv * 100 + (cleared ? 5000 : 0);
+    const rec = {
+      result: cleared ? '踏破' : '倒れた',
+      floor: state.floor,
+      lv: p.lv,
+      kills: state.kills,
+      turns: state.turn,
+      score,
+      seed: state.seed,
+      wep: p.weapon ? getItemDisplayName(p.weapon) : 'なし'
+    };
+    const list = loadRecords();
+    list.push(rec);
+    list.sort((a, b) => b.score - a.score);
+    const top10 = list.slice(0, 10);
+    try { localStorage.setItem(REC_KEY, JSON.stringify(top10)); } catch (e) {}
+    return rec;
+  }
+
+  function updateBgmForState() {
+    if (!state) return;
+    if (state.ended && state.cleared) Sound.playBgm('ending');
+    else if (isBossFloor(state.floor)) Sound.playBgm('boss');
+    else if (state.shopRoom && findRoomAt([state.shopRoom], state.player.x, state.player.y)) Sound.playBgm('shop');
+    else Sound.playBgm(getBiome(state.floor).bgm);
+  }
+
+  function finishGame(cleared, reason = '') {
+    state.ended = true;
+    state.cleared = cleared;
+    clearSave();
+    if (cleared) unlockAch('clear');
+    const rec = saveRecord(cleared);
+    if (cleared) Sound.playBgm('ending');
+    else { Sound.stopBgm(); Sound.se('gameover'); }
+
+    const endModal = document.getElementById('end-modal');
+    endModal.classList.toggle('ending', cleared);
+    document.getElementById('end-title').textContent = cleared ? '祝！ 40F 完全踏破！！' : 'ゲームオーバー';
+
+    const body = document.getElementById('end-body');
+    const achs = loadAchievements();
+    const badgeHtml = ACH_DEFS.filter(a => achs.includes(a.id)).map(a => `<span class="ach-badge unlocked">★ ${a.name}</span>`).join('');
+
+    if (cleared) {
+      body.innerHTML = `
+        <canvas id="end-hero-art" class="pixel" width="64" height="64"></canvas>
+        <div class="ending-scroll">
+          アビスドラゴンは光となって砕け散った！<br>
+          闇に閉ざされていた8つの大地に、再び朝日が差し込む。<br>
+          勇者の名は伝説として語り継がれるだろう――。<br>
+          <span style="color:#F8D800;">THANK YOU FOR PLAYING!</span>
+        </div>
+        <div>スコア: <b style="color:#F8D800;">${rec.score}</b> / Lv.${rec.lv} / 討伐:${rec.kills} / ターン:${rec.turns}</div>
+        <div style="font-size:11px;color:#3CBCFC;">最終装備: ${rec.wep} / SEED: ${rec.seed}</div>
+        <div class="badge-grid" style="justify-content:center;">${badgeHtml}</div>
+      `;
+      const ec = document.getElementById('end-hero-art');
+      if (ec) {
+        const ectx = ec.getContext('2d');
+        ectx.imageSmoothingEnabled = false;
+        ectx.drawImage(spriteCache.hero[0], 0, 0, 64, 64);
+      }
+    } else {
+      body.innerHTML = `
+        <div style="color:#FF6048;font-size:13px;font-weight:bold;">${state.floor}F で ${reason}</div>
+        <div>スコア: <b style="color:#F8D800;">${rec.score}</b> / Lv.${rec.lv} / 討伐:${rec.kills} / ターン:${rec.turns}</div>
+        <div style="font-size:11px;color:#3CBCFC;">SEED: ${rec.seed}</div>
+        <div class="badge-grid" style="justify-content:center;">${badgeHtml || '<span style="color:#808090;">なし</span>'}</div>
+      `;
+    }
+    showOverlay('ov-end', 'end');
+  }
+
+  /* =========================================================
+     12. UI CONTROLLER & MODALS
+     ========================================================= */
+  function showOverlay(id, name) {
+    document.querySelectorAll('.overlay').forEach(el => el.classList.remove('show'));
+    document.getElementById(id).classList.add('show');
+    modalOpen = name;
+  }
+
+  function closeModals() {
+    document.querySelectorAll('.overlay').forEach(el => el.classList.remove('show'));
+    modalOpen = null;
+    pendingShopItem = null;
+    pendingSelect = null;
+  }
+
+  function updateThrowBanner() {
+    document.getElementById('throw-banner').classList.toggle('show', throwMode);
+  }
+
+  function renderUI() {
+    if (!state) return;
+    const p = state.player;
+    const biome = getBiome(state.floor);
+    const loop = getLoop(state.floor);
+
+    document.getElementById('ui-floor').textContent = `${state.floor}F ${biome.name} [${LOOP_NAMES[loop - 1]}]`;
+    document.getElementById('ui-hp-text').textContent = `${p.hp}/${p.maxHp}`;
+    const hpPct = clamp(Math.round((p.hp / p.maxHp) * 100), 0, 100);
+    const hpBar = document.getElementById('ui-hp-bar');
+    hpBar.style.width = `${hpPct}%`;
+    hpBar.style.background = hpPct <= 25 ? '#D82800' : hpPct <= 50 ? '#F8D800' : '#00A800';
+    document.body.classList.toggle('low-hp', hpPct <= 25);
+
+    document.getElementById('ui-food-text').textContent = `${p.food}/${p.maxFood}`;
+    document.getElementById('ui-food-bar').style.width = `${clamp(Math.round((p.food / p.maxFood) * 100), 0, 100)}%`;
+
+    document.getElementById('ui-lv-text').textContent = `Lv.${p.lv}`;
+    document.getElementById('ui-exp-text').textContent = `${p.exp}/${p.nextExp}`;
+    document.getElementById('ui-exp-bar').style.width = `${clamp(Math.round((p.exp / p.nextExp) * 100), 0, 100)}%`;
+
+    document.getElementById('ui-atk').textContent = getPlayerAtk();
+    document.getElementById('ui-def').textContent = getPlayerDef();
+    document.getElementById('ui-gold').textContent = `${state.gold}G`;
+    document.getElementById('ui-turn').textContent = state.turn;
+    document.getElementById('ui-kills').textContent = state.kills;
+    document.getElementById('ui-seed').textContent = state.seed;
+
+    document.getElementById('ui-wep').innerHTML = `武器: <b style="color:#FCFCFC;">${p.weapon ? getItemDisplayName(p.weapon) : '素手'}</b>`;
+    document.getElementById('ui-shd').innerHTML = `盾: <b style="color:#3CBCFC;">${p.shield ? getItemDisplayName(p.shield) : 'なし'}</b>`;
+
+    const badges = [];
+    if (p.status.poison > 0) badges.push(`<span class="badge badge-poison">毒:${p.status.poison}</span>`);
+    if (p.status.confuse > 0) badges.push(`<span class="badge badge-confuse">混乱:${p.status.confuse}</span>`);
+    if (p.status.sleep > 0) badges.push(`<span class="badge badge-sleep">睡眠:${p.status.sleep}</span>`);
+    if (p.status.slow > 0) badges.push(`<span class="badge badge-slow">鈍足:${p.status.slow}</span>`);
+    if (p.status.atk > 0) badges.push(`<span class="badge badge-atk">強化:${p.status.atk}</span>`);
+    document.getElementById('ui-badges').innerHTML = badges.join('');
+
+    document.getElementById('ui-bag-count').textContent = `(${state.bag.length}/${MAX_BAG})`;
+    document.getElementById('btn-stairs').classList.toggle('stairs-ready', p.x === state.stairs.x && p.y === state.stairs.y && !state.stairs.locked);
+    document.getElementById('btn-turn-mode').classList.toggle('dir-active', turnOnlyMode);
+
+    // Log latest 5
+    const logEl = document.getElementById('log-list');
+    const recent = state.logs.slice(-LOG_MAX);
+    logEl.innerHTML = recent.map(l => `<div class="log-line log-${l.type}">${l.text}</div>`).join('');
+  }
+
+  function renderBagModal() {
+    document.getElementById('bag-modal-count').textContent = `(${state.bag.length}/${MAX_BAG})`;
+    const listEl = document.getElementById('bag-list');
+    if (state.bag.length === 0) {
+      listEl.innerHTML = '<div style="color:#9090A8;padding:8px;">所持品はありません。</div>';
+      return;
+    }
+    listEl.innerHTML = state.bag.map(it => {
+      const def = ITEM_DEFS[it.kind];
+      const ided = isIdentified(it);
+      const name = getItemDisplayName(it);
+      const desc = ided ? (it.seal ? `${def.desc} / ${getSealObj(it.seal).desc}` : def.desc) : '効果未判明（使用/識別で判明）';
+      const actLabel = def.cat === 'weapon' || def.cat === 'shield' ? '装備' : def.cat === 'ammo' ? '発射' : def.cat === 'staff' ? '振る' : '使う';
+      return `
+        <div class="bag-item">
+          <div class="bag-item-head">
+            <img class="bag-icon pixel" src="${spriteCache.iconDataUrls[def.spr]}" alt="">
+            <div class="bag-name ${ided ? '' : 'unid'}">${name}</div>
+          </div>
+          <div class="bag-desc">${desc}</div>
+          <div class="bag-actions">
+            <button class="mini-btn use" data-act="use" data-uid="${it.uid}" type="button">${actLabel}</button>
+            <button class="mini-btn throw" data-act="throw" data-uid="${it.uid}" type="button">投擲</button>
+            <button class="mini-btn drop" data-act="drop" data-uid="${it.uid}" type="button">置く</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    listEl.querySelectorAll('button[data-act]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const uid = Number(btn.dataset.uid);
+        const act = btn.dataset.act;
+        if (act === 'use') useItem(uid, false);
+        else if (act === 'throw') useItem(uid, true);
+        else if (act === 'drop') dropItem(uid);
+      });
+    });
+  }
+
+  function openBagModal() {
+    if (!state || state.ended) return;
+    renderBagModal();
+    showOverlay('ov-bag', 'bag');
+  }
+
+  function openSelectModal(title, items, onPick) {
+    document.getElementById('sel-title').textContent = title;
+    const listEl = document.getElementById('sel-list');
+    listEl.innerHTML = items.map(it => {
+      const def = ITEM_DEFS[it.kind];
+      return `
+        <button class="bag-item" data-uid="${it.uid}" type="button" style="text-align:left;cursor:pointer;color:#FCFCFC;">
+          <div class="bag-item-head">
+            <img class="bag-icon pixel" src="${spriteCache.iconDataUrls[def.spr]}" alt="">
+            <div class="bag-name">${getItemDisplayName(it)}</div>
+          </div>
+        </button>
+      `;
+    }).join('');
+    listEl.querySelectorAll('button[data-uid]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = items.find(i => i.uid === Number(btn.dataset.uid));
+        if (target) onPick(target);
+      });
+    });
+    pendingSelect = true;
+    showOverlay('ov-select', 'select');
+  }
+
+  function openShopModal(si) {
+    pendingShopItem = si;
+    document.getElementById('shop-gold').textContent = `所持: ${state.gold}G`;
+    document.getElementById('shop-body').innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img class="pixel" src="${spriteCache.iconDataUrls[ITEM_DEFS[si.item.kind].spr]}" width="36" height="36" alt="">
+        <div>
+          <div style="color:#F8D800;font-weight:bold;">${getItemDisplayName(si.item)}</div>
+          <div style="font-size:11px;color:#C0C0D8;">価格: ${si.item.price}G</div>
+        </div>
+      </div>
+    `;
+    showOverlay('ov-shop', 'shop');
+  }
+
+  function openRecordsModal() {
+    const achs = loadAchievements();
+    document.getElementById('rec-badges').innerHTML = ACH_DEFS.map(a =>
+      `<span class="ach-badge ${achs.includes(a.id) ? 'unlocked' : ''}">${achs.includes(a.id) ? '★' : '・'} ${a.name}</span>`
+    ).join('');
+    const recs = loadRecords();
+    const tb = document.getElementById('rec-tbody');
+    if (recs.length === 0) {
+      tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#9090A8;">記録がありません</td></tr>';
+    } else {
+      tb.innerHTML = recs.map((r, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td style="color:${r.result === '踏破' ? '#F8D800' : '#FF6048'};">${r.result}</td>
+          <td>${r.floor}F</td>
+          <td>${r.lv}</td>
+          <td>${r.kills}</td>
+          <td>${r.turns}</td>
+          <td style="color:#3CBCFC;">${r.score}</td>
+          <td>${r.seed}</td>
+        </tr>
+      `).join('');
+    }
+    showOverlay('ov-records', 'records');
+  }
+
+  function startNewGame(customSeed = null) {
+    Sound.ensure();
+    const rawSeed = customSeed !== null ? String(customSeed) : document.getElementById('input-seed').value.trim();
+    const seed = rawSeed && !isNaN(Number(rawSeed)) ? (Number(rawSeed) >>> 0) : ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0);
+    rng = mulberry32(seed);
+    itemUid = 1;
+    const unid = createUnidMap();
+
+    state = {
+      started: true,
+      ended: false,
+      cleared: false,
+      seed,
+      floor: 1,
+      turn: 0,
+      kills: 0,
+      gold: 0,
+      idCount: 0,
+      clairvoyance: false,
+      unidLabels: unid.labels,
+      identified: unid.identified,
+      logs: [{ text: `冒険開始！ SEED: ${seed}`, type: 'warn' }, { text: '40Fのアビスドラゴンを目指せ！', type: 'info' }],
+      player: {
+        x: 0, y: 0, dirX: 0, dirY: 1,
+        lv: 1, exp: 0, nextExp: 18,
+        hp: 42, maxHp: 42,
+        food: 100, maxFood: 100,
+        baseAtk: 7, baseDef: 2,
+        weapon: makeItem('weapon', { tier: 0, seal: null }),
+        shield: makeItem('shield', { tier: 0, seal: null }),
+        status: { poison: 0, confuse: 0, sleep: 0, slow: 0, atk: 0 }
+      },
+      bag: [
+        makeItem('potion'),
+        makeItem('bread'),
+        makeItem('arrow', { count: 8 }),
+        makeItem('stone', { count: 10 })
+      ],
+      tiles: [], rooms: [], explored: [], visible: [],
+      traps: [], groundItems: [], shopItems: [], shopRoom: null,
+      mhTriggered: false, enemies: [], stairs: { x: 0, y: 0, locked: false }
+    };
+
+    generateFloor(1);
+    closeModals();
+    updateBgmForState();
+    saveGame();
+    renderUI();
+    resizeCanvas();
+  }
+
+  function renderTitleSprites() {
+    const draw = (id, img) => {
+      const c = document.getElementById(id);
+      if (!c) return;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+    };
+    draw('title-slime', getEnemySprite('slime', 1, 0));
+    draw('title-hero', spriteCache.hero[0]);
+    draw('title-dragon', getEnemySprite('dragon', 1, 0));
+  }
+
+  /* =========================================================
+     13. EVENT BINDINGS & INIT
+     ========================================================= */
+  function bindEvents() {
+    window.addEventListener('resize', resizeCanvas);
+
+    // D-pad buttons
+    document.querySelectorAll('.dpad .pad-btn[data-dx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const dx = Number(btn.dataset.dx);
+        const dy = Number(btn.dataset.dy);
+        if (!mode8Dir && dx !== 0 && dy !== 0) return;
+        playerStep(dx, dy);
+      });
+    });
+
+    document.getElementById('btn-turn-mode').addEventListener('click', () => {
+      turnOnlyMode = !turnOnlyMode;
+      addLog(turnOnlyMode ? '向き変更モード ON' : '向き変更モード OFF', 'info');
+      renderUI();
+    });
+
+    document.getElementById('btn-8dir').addEventListener('click', (e) => {
+      mode8Dir = !mode8Dir;
+      document.body.classList.toggle('mode-8dir', mode8Dir);
+      e.currentTarget.textContent = mode8Dir ? '8方向' : '4方向';
+      e.currentTarget.classList.toggle('active', mode8Dir);
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', (e) => {
+      const next = !Sound.isEnabled();
+      Sound.setEnabled(next);
+      e.currentTarget.textContent = next ? '音:ON' : '音:OFF';
+    });
+
+    document.getElementById('btn-records').addEventListener('click', openRecordsModal);
+    document.getElementById('btn-title-records').addEventListener('click', openRecordsModal);
+
+    document.getElementById('btn-save-exit').addEventListener('click', () => {
+      saveGame();
+      Sound.stopBgm();
+      document.getElementById('btn-continue').style.display = hasSave() ? 'block' : 'none';
+      showOverlay('ov-title', 'title');
+    });
+
+    document.getElementById('btn-fire').addEventListener('click', playerFireFirst);
+    document.getElementById('btn-foot').addEventListener('click', playerWaitOrInspect);
+    document.getElementById('btn-rest').addEventListener('click', playerRest);
+    document.getElementById('btn-stairs').addEventListener('click', playerDescend);
+    document.getElementById('btn-bag').addEventListener('click', openBagModal);
+
+    document.getElementById('btn-bag-close').addEventListener('click', closeModals);
+    document.getElementById('btn-bag-close2').addEventListener('click', closeModals);
+    document.getElementById('btn-sel-cancel').addEventListener('click', closeModals);
+    document.getElementById('btn-rec-close').addEventListener('click', () => {
+      if (state && state.started && !state.ended) closeModals();
+      else showOverlay('ov-title', 'title');
+    });
+    document.getElementById('btn-rec-close2').addEventListener('click', () => {
+      if (state && state.started && !state.ended) closeModals();
+      else showOverlay('ov-title', 'title');
+    });
+
+    document.getElementById('btn-shop-buy').addEventListener('click', () => {
+      if (!pendingShopItem) return;
+      const si = pendingShopItem;
+      if (state.gold < si.item.price) {
+        addLog('ゴールドが足りない！', 'danger');
+        closeModals();
+        renderUI();
+        return;
+      }
+      if (state.bag.length >= MAX_BAG) {
+        addLog('所持品がいっぱいで買えない！', 'warn');
+        closeModals();
+        renderUI();
+        return;
+      }
+      state.gold -= si.item.price;
+      addItemToBag(si.item);
+      state.shopItems = state.shopItems.filter(s => s !== si);
+      Sound.se('shop');
+      addLog(`${getItemDisplayName(si.item)}を ${si.item.price}G で購入した！`, 'heal');
+      closeModals();
+      renderUI();
+      saveGame();
+    });
+    document.getElementById('btn-shop-cancel').addEventListener('click', () => {
+      closeModals();
+      renderUI();
+    });
+
+    document.getElementById('btn-new-game').addEventListener('click', () => startNewGame());
+    document.getElementById('btn-continue').addEventListener('click', () => {
+      Sound.ensure();
+      if (loadGame()) {
+        closeModals();
+        updateBgmForState();
+        renderUI();
+        resizeCanvas();
+      }
+    });
+
+    document.getElementById('btn-end-retry-seed').addEventListener('click', () => {
+      startNewGame(state ? state.seed : null);
+    });
+    document.getElementById('btn-end-title').addEventListener('click', () => {
+      document.getElementById('btn-continue').style.display = hasSave() ? 'block' : 'none';
+      showOverlay('ov-title', 'title');
+    });
+
+    // Keyboard controls
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (modalOpen) {
+        if (k === 'escape') {
+          if (modalOpen === 'bag' || modalOpen === 'shop' || modalOpen === 'select') closeModals();
+          else if (modalOpen === 'records') {
+            if (state && state.started && !state.ended) closeModals();
+            else showOverlay('ov-title', 'title');
+          }
+        }
+        return;
+      }
+      if (!state || state.ended) return;
+
+      const shift = e.shiftKey;
+      const moveMap = {
+        'arrowup': [0,-1], 'w': [0,-1],
+        'arrowdown': [0,1], 's': [0,1],
+        'arrowleft': [-1,0], 'a': [-1,0],
+        'arrowright': [1,0], 'd': [1,0],
+        'q': [-1,-1], 'e': [1,-1], 'z': [-1,1], 'c': [1,1]
+      };
+      if (moveMap[k]) {
+        e.preventDefault();
+        const [dx, dy] = moveMap[k];
+        if (shift) {
+          state.player.dirX = dx; state.player.dirY = dy;
+          renderUI();
+        } else {
+          playerStep(dx, dy);
+        }
+      } else if (k === 'i') {
+        e.preventDefault();
+        openBagModal();
+      } else if (k === 'f') {
+        e.preventDefault();
+        playerFireFirst();
+      } else if (k === 't') {
+        e.preventDefault();
+        throwMode = !throwMode;
+        updateThrowBanner();
+      } else if (k === ' ' || k === '.') {
+        e.preventDefault();
+        playerWaitOrInspect();
+      } else if (k === 'r') {
+        e.preventDefault();
+        playerRest();
+      } else if (k === 'enter' || k === '>') {
+        e.preventDefault();
+        playerDescend();
+      } else if (k === 'escape') {
+        throwMode = false;
+        updateThrowBanner();
+      }
+    });
+  }
+
+  window.addEventListener('load', () => {
+    renderTitleSprites();
+    bindEvents();
+    resizeCanvas();
+    document.getElementById('btn-continue').style.display = hasSave() ? 'block' : 'none';
+    modalOpen = 'title';
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(gameLoop);
+  });
+
+  // Expose minimal debug/test API
+  window.__ABYSS_DEBUG__ = {
+    getState: () => state,
+    startNewGame,
+    playerStep,
+    playerFireFirst,
+    playerWaitOrInspect,
+    playerDescend,
+    useItem,
+    generateFloor,
+    bfsReachable,
+    skipAnimations,
+    BIOMES,
+    MONSTER_DEFS,
+    ITEM_DEFS,
+    TRAP_DEFS,
+    WEAPON_TIERS,
+    SHIELD_TIERS
+  };
+})();
+</script>
+</body>
+</html>
