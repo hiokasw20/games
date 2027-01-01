@@ -545,6 +545,28 @@
     cursor: pointer;
     white-space: nowrap;
   }
+
+  /* Rules / Help Modal */
+  .modal.wide { max-width: 560px; max-height: 88dvh; overflow-y: auto; }
+  .tab-row { display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .tab-btn {
+    flex: 1; padding: 8px 6px; border-radius: 10px;
+    background: #0f172a; color: var(--muted); border: 1px solid var(--border);
+    font-size: 12.5px; font-weight: 800;
+  }
+  .tab-btn.active { background: var(--gold); color: #0f172a; border-color: var(--gold); }
+  .help-pane { display: none; flex-direction: column; gap: 10px; font-size: 13px; line-height: 1.55; color: #e2e8f0; }
+  .help-pane.active { display: flex; }
+  .help-box {
+    background: #0f172a; border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .help-box h3 { margin: 0 0 2px; font-size: 13.5px; color: #fde68a; }
+  .help-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .help-table th, .help-table td {
+    border: 1px solid var(--border); padding: 6px 6px; text-align: left; vertical-align: top;
+  }
+  .help-table th { background: var(--panel-soft); color: #fde68a; font-weight: 800; }
 </style>
 </head>
 <body>
@@ -556,6 +578,7 @@
     <span class="badge" id="hdr-beacon">のろし未</span>
   </div>
   <div class="hdr-right">
+    <button class="hdr-btn" id="btn-help" title="遊び方・ルール説明を表示">遊び方</button>
     <button class="hdr-btn active" id="btn-epaper-toggle" title="E-Paperシミュレータ表示切替">E-Paper: ON</button>
     <button class="hdr-btn" id="btn-fullscreen" title="タブレット全画面表示">全画面</button>
     <button class="hdr-btn" id="btn-coords" title="board_coords.jsonを確認・コピー">座標JSON</button>
@@ -653,7 +676,10 @@
       </select>
     </div>
     <div id="lobby-seats" style="display:flex;flex-direction:column;gap:6px;"></div>
-    <button class="act-btn" id="btn-start">冒険スタート！（順番決めへ）</button>
+    <div class="action-grid">
+      <button class="act-btn" id="btn-start">冒険スタート！</button>
+      <button class="act-btn ghost" id="btn-lobby-help">遊び方を見る</button>
+    </div>
   </div>
 </div>
 
@@ -677,6 +703,85 @@
     <p id="go-desc"></p>
     <div id="go-summary" style="display:flex;flex-direction:column;gap:6px;"></div>
     <button class="act-btn" id="btn-replay">もう一度遊ぶ</button>
+  </div>
+</div>
+
+<!-- Rules / Help Modal -->
+<div class="modal-backdrop hidden" id="help-modal">
+  <div class="modal wide">
+    <h2>魔王討伐の旅 — 遊び方</h2>
+    <div class="tab-row">
+      <button class="tab-btn active" data-tab="basic">基本・流れ</button>
+      <button class="tab-btn" data-tab="battle">戦い・のろし</button>
+      <button class="tab-btn" data-tab="roles">4職業の特技</button>
+    </div>
+
+    <div class="help-pane active" id="help-basic">
+      <div class="help-box">
+        <h3>目的と基本ルール</h3>
+        <div>・2〜4人でサイコロを振り、いち早く <b>★15 魔王の玉座</b> で魔王を討伐した人の勝ちです。</div>
+        <div>・全員 <b>戦力2</b> で出発し、戦力は増減のたびに <b>0〜8</b> の範囲に収められます。</div>
+        <div>・<b>★マス（5・6・7・10・14・15）では必ず止まり</b>、余った目は捨てます。</div>
+      </div>
+      <div class="help-box">
+        <h3>分岐と装備（変更不可）</h3>
+        <div>・<b>★5 旅の鍛冶屋</b>：<b>剣</b>（結界・魔王+2）か <b>盾</b>（即時戦力+2、戦闘・竜戦・城門+1）を選び、<b>A森</b>（6マス・王都+1）か <b>B洞窟</b>（4マス近道）へ進みます。</div>
+        <div>・<b>★6 王都</b>：A森から来たら戦力+1。その後 <b>C聖域</b>（6マス・城門+1）か <b>D火山</b>（4マス近道）を選びます。</div>
+      </div>
+      <div class="help-box">
+        <h3>1巡の進み方</h3>
+        <div>・最初に1D6で順番を決め、毎巡その順で進みます（同値は振り直し）。</div>
+        <div>・だれかが魔王を倒しても<b>その巡の最後まで</b>全員が番を終え、複数人なら<b>決勝（1D6）</b>で決着します。</div>
+      </div>
+    </div>
+
+    <div class="help-pane" id="help-battle">
+      <div class="help-box">
+        <h3>戦いの表（毎回1D6を振り直す）</h3>
+        <table class="help-table">
+          <thead>
+            <tr><th>場所</th><th>勝つための合計</th><th>勝ち / 負け</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>戦闘</td><td>目+盾1+会心2 ≧ 4</td><td>戦力+2 / -1（進む）</td></tr>
+            <tr><td>竜戦</td><td>目+盾1+会心2 ≧ 5</td><td>戦力+3 / -1（進む）</td></tr>
+            <tr><td>★7 城門</td><td>目+戦力+盾1+会心2+印 ≧ 11</td><td>戦力-3 / +1＆印+1</td></tr>
+            <tr><td>★14 結界</td><td>目+戦力+剣2+印 ≧ 11</td><td>次番15へ / +1＆印+1</td></tr>
+            <tr><td>★15 魔王</td><td>目+戦力+剣2+会心2+印 ≧ 13</td><td>討伐成功 / +1＆印+1</td></tr>
+          </tbody>
+        </table>
+        <div style="font-size:11.5px;color:#cbd5e1;margin-top:4px;">※★7・★14・★15は負けると留まり次番に再挑戦。<b>失敗の印が3つ</b>貯まると次の番は振らずに自動勝利し、印は消えます。</div>
+      </div>
+      <div class="help-box">
+        <h3>のろしが上がった！（1回だけ）</h3>
+        <div>・だれかが初めて <b>★7 城門</b> に着いた巡の最後に発生します（負けても発動）。</div>
+        <div>・まだ城門に着いていない人：<b>確定で戦力+1</b></div>
+        <div>・すでに城門に着いている人：<b>1D6で4〜6なら戦力+1</b></div>
+        <div style="font-size:11.5px;color:#cbd5e1;">※順番決め・のろし・決勝では特技・装備・印はいっさい使いません。</div>
+      </div>
+    </div>
+
+    <div class="help-pane" id="help-roles">
+      <div class="help-box">
+        <h3>勇者 — 会心の一撃（1回）</h3>
+        <div>戦闘・竜戦・城門・魔王のサイコロ出目を見てから <b>+2</b>（6を超えてもOK）。<b>★14 結界には使えません。</b></div>
+      </div>
+      <div class="help-box">
+        <h3>魔法使い — 転移魔法（1回）</h3>
+        <div>移動の目を見てから <b>移動に+3</b>（★は飛ばせません）。</div>
+      </div>
+      <div class="help-box">
+        <h3>僧侶 — 祝福の祈り（1回）</h3>
+        <div>自分の番の最初、サイコロを振る前に <b>戦力+2</b>（再挑戦や魔王戦でも使えます）。</div>
+      </div>
+      <div class="help-box">
+        <h3>盗賊 — 秘宝の発見（1回）</h3>
+        <div>移動の目を見てから、先に <b>戦力+1</b>、さらに <b>移動+1</b>（片方だけは選べません）。</div>
+      </div>
+      <div style="font-size:11.5px;color:#cbd5e1;">※特技は1人1回。余りや戦力上限8で損をしても「使用済み」になります。</div>
+    </div>
+
+    <button class="act-btn primary" id="btn-close-help">閉じる</button>
   </div>
 </div>
 
@@ -1941,6 +2046,20 @@
       focusNode(cp ? cp.pos : 'N0', 2.05, false);
     }
   });
+  // Rules / Help Modal
+  const helpModal = document.getElementById('help-modal');
+  const openHelp = () => helpModal.classList.remove('hidden');
+  document.getElementById('btn-help').addEventListener('click', openHelp);
+  document.getElementById('btn-lobby-help').addEventListener('click', openHelp);
+  document.getElementById('btn-close-help').addEventListener('click', () => helpModal.classList.add('hidden'));
+  helpModal.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tab = btn.getAttribute('data-tab');
+      helpModal.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+      helpModal.querySelectorAll('.help-pane').forEach(p => p.classList.toggle('active', p.id === 'help-' + tab));
+    });
+  });
+
   // Init
   setupLobbyUI();
   buildHitLayer();
