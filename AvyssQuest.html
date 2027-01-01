@@ -2094,7 +2094,7 @@
     scroll_conf:   { name: '混乱の巻物',     cat: 'scroll', spr: 'scroll', color: '#F8D800', desc: '同室の敵を混乱7T', value: 100, unidPool: 'scroll' },
     scroll_id:     { name: '識別の巻物',     cat: 'scroll', spr: 'scroll', color: '#80E8FF', desc: '未識別アイテムを鑑定', value: 80, unidPool: 'scroll' },
     herb_warp:     { name: 'ワープ草',       cat: 'herb',   spr: 'herb',   color: '#58F058', desc: '別部屋へ転移(投擲可)', value: 70, unidPool: 'potion' },
-    scroll_eye:    { name: '千里眼の巻物',   cat: 'scroll', spr: 'scroll', color: '#88D800', desc: '全地形・敵・罠を可視化', value: 110, unidPool: 'scroll' },
+    scroll_eye:    { name: '千里眼の巻物',   cat: 'scroll', spr: 'scroll', color: '#88D800', desc: 'この階の全地形・敵・罠を可視化', value: 110, unidPool: 'scroll' },
     scroll_wep:    { name: '武器鍛冶の巻物', cat: 'scroll', spr: 'scroll', color: '#F8A040', desc: '装備武器を+1強化', value: 120, unidPool: 'scroll' },
     scroll_shd:    { name: '防具鍛冶の巻物', cat: 'scroll', spr: 'scroll', color: '#80A8FF', desc: '装備盾を+1強化', value: 120, unidPool: 'scroll' },
     weapon:        { name: '武器',           cat: 'weapon', spr: 'sword',  color: '#FCFCFC', desc: '装備してATK上昇', value: 80, preId: true },
@@ -2765,6 +2765,7 @@
       }
 
       // Store floor data
+      state.clairvoyance = false;
       state.tiles = tiles;
       state.rooms = rooms;
       state.explored = createEmptyGrid(false);
@@ -2789,6 +2790,7 @@
     const tiles = createEmptyGrid(TILE.WALL);
     const r = { x: 18, y: 12, w: 12, h: 10, kind: 'normal' };
     carveRect(tiles, r);
+    state.clairvoyance = false;
     state.tiles = tiles;
     state.rooms = [r];
     state.explored = createEmptyGrid(false);
