@@ -3334,11 +3334,13 @@
         const carry = Math.ceil(old.plus / 2);
         if (carry > 0) {
           item.plus += carry;
+          old.plus = 0;
           addLog(`強化値+${carry}を引き継いだ！`, 'heal');
         }
         if (old.seal && !item.seal) {
           item.seal = old.seal;
-          addLog(`印${getSealObj(old.seal).tag}を継承した！`, 'warn');
+          old.seal = null;
+          addLog(`印${getSealObj(item.seal).tag}を継承した！`, 'warn');
         }
         state.bag.push(old);
       }
@@ -3358,11 +3360,13 @@
         const carry = Math.ceil(old.plus / 2);
         if (carry > 0) {
           item.plus += carry;
+          old.plus = 0;
           addLog(`強化値+${carry}を引き継いだ！`, 'heal');
         }
         if (old.seal && !item.seal) {
           item.seal = old.seal;
-          addLog(`印${getSealObj(old.seal).tag}を継承した！`, 'warn');
+          old.seal = null;
+          addLog(`印${getSealObj(item.seal).tag}を継承した！`, 'warn');
         }
         state.bag.push(old);
       }
